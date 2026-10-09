@@ -1,14 +1,20 @@
 # Active behavior: corrected FTC12 approach, clockwise search and camera-result validation
 
+2026-10-09 yellow finder integration: the active APK now requires the independent
+`vision/yellow_pollen.py` contract version 2. The older `pollen_pipeline.py` version
+1 is retained only as history and must not trigger approach. Preserve the existing
+movement equations and motor directions. Test real yellow finder packets through
+the production Java wrapper and OpMode using the disposable pixel/motor fixtures.
+
 2026-10-09 update: the user requested FTC12-based false-positive rejection for
-yellow BIOBUZZ pollen in the active AutoSearch. `vision/pollen_pipeline.py`
+yellow BIOBUZZ pollen in AutoSearch. The earlier `vision/pollen_pipeline.py`
 implements FTC12 yellow/circle processing plus shape, CAD/drawing hole-ratio
 checks and three-frame confirmation. `Hardware/PollenTargetFilter.java` validates
-its evidence packet, and `LimelightGPDetection.hasTarget` must require it.
+the active version 2 evidence packet, and `LimelightGPDetection.hasTarget` must require it.
 This explicitly extends the older reference-only camera checks below. Keep
 approach equations, clockwise search power and drivetrain calibration unchanged.
-Install the script in Limelight pipeline 0 separately from the APK; do not claim
-an APK build configures the camera. See `vision/POLLEN_SETUP.md` for sources and
+Install `yellow_pollen.py` in Limelight pipeline 0 separately from the APK; do not claim
+an APK build configures the camera. See `vision/YELLOW_POLLEN.md` for setup and
 field-calibration limits. Run the Python pixel tests plus the existing Java tests
 and Android build for active detection changes. The source reference check must
 continue protecting original drive behavior while allowing the pollen gate and

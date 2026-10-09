@@ -19,6 +19,7 @@ public class Auto_BALL_SEARCH extends LinearOpMode {
 
         while (opModeIsActive()) {
 
+            // yellow_pollen.py confirms the ball; Limelight measures its angle.
             // Use the same camera reading for the decision, steering and telemetry.
             LLResult result = gamePieceDetection.getResult();
             if (LimelightGPDetection.hasTarget(result)) {
@@ -55,6 +56,7 @@ public class Auto_BALL_SEARCH extends LinearOpMode {
             }
 
             telemetry.addData("Limelight valid", result != null && result.isValid());
+            telemetry.addData("Detector", "yellow_pollen.py v2");
             telemetry.addData("Pollen evidence", result != null && org.firstinspires.ftc.teamcode.Hardware.PollenTargetFilter.accepts(result.getPythonOutput()));
             telemetry.addData("Result age (ms)", result == null ? -1 : result.getStaleness());
             telemetry.addData("Pipeline", result == null ? -1 : result.getPipelineIndex());

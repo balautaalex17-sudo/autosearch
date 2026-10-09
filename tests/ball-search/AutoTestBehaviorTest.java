@@ -1,5 +1,8 @@
 import java.lang.reflect.Proxy;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.*;
 import org.json.JSONObject;
 import org.json.JSONArray;
@@ -19,9 +22,12 @@ public final class AutoTestBehaviorTest {
         final long ageMs;
         final double tx, ty;
         Result(boolean valid, double tx, double ty, long ageMs, int pipeline) throws Exception {
+            this(valid, tx, ty, ageMs, pipeline, new double[]{5851,2,1,10,.9,1.05,.8,.2});
+        }
+        Result(boolean valid, double tx, double ty, long ageMs, int pipeline, double[] packet) throws Exception {
             super(new JSONObject().put("v",valid?1:0).put("pID",pipeline)
                     .put("ta",valid?0.5:0).put("pipelineType","Python")
-                    .put("PythonOut",new JSONArray(new double[]{5851,1,1,10,.9,1.05,.8,.2})));
+                    .put("PythonOut",new JSONArray(packet)));
             this.tx=tx; this.ty=ty; this.ageMs=ageMs;
         }
         @Override public long getStaleness(){return ageMs;}
@@ -92,6 +98,7 @@ public final class AutoTestBehaviorTest {
                         check(((Number)display.get("Result age (ms)")).longValue()==(frame==null?-1:frame.getStaleness()),"result age displayed");
                         check(((Number)display.get("Pipeline")).intValue()==(frame==null?-1:frame.getPipelineIndex()),"pipeline displayed");
                         check(display.get("Drive setup").equals("RIGHT MOTORS REVERSED"),"new build identifies direction correction");
+                        check(display.get("Detector").equals("yellow_pollen.py v2"),"active finder displayed");
                         check(display.get("Left direction")==motors.get("leftfront").direction,"left direction displayed");
                         check(display.get("Right direction")==motors.get("rightfront").direction,"right direction displayed");
                         near(((Number)display.get("Left rear power")).doubleValue(),motors.get("leftrear").power,"displayed left rear command");
@@ -147,6 +154,8 @@ public final class AutoTestBehaviorTest {
         }
         testUnusableResults();
         testPollenEvidence();
+        if(args.length != 1) throw new AssertionError("Pass Python-generated movement fixture JSON");
+        testPythonFinderMovement(args[0]);
         testReportedMountingRegression();
         run(false,new LLResult[0]);
         System.out.println("PASS: "+checks+" AutoTest approach / clockwise search checks, including null, stale, wrong-pipeline and malformed results.");
@@ -173,7 +182,7 @@ public final class AutoTestBehaviorTest {
         rejected.add(new Result(true,0,0,0,0) {
             @Override public double[] getPythonOutput(){return new double[32];}
         });
-        double[] good={5851,1,1,10,.9,1.05,.8,.2};
+        double[] good={5851,2,1,10,.9,1.05,.8,.2};
         for(int i=0;i<8;i++) {
             final double[] malformed=good.clone(); malformed[i]=Double.NaN;
             rejected.add(new Result(true,0,0,0,0) {
@@ -181,11 +190,11 @@ public final class AutoTestBehaviorTest {
             });
         }
         for(double[] bad:new double[][]{
-                {5850,1,1,10,.9,1.05,.8,.2}, {5851,2,1,10,.9,1.05,.8,.2},
-                {5851,1,0,10,.9,1.05,.8,.2}, {5851,1,1,0,.9,1.05,.8,.2},
-                {5851,1,1,10,.5,1.05,.8,.2}, {5851,1,1,10,.9,2,.8,.2},
-                {5851,1,1,10,.9,1.05,.99,.2}, {5851,1,1,10,.9,1.05,.8,.02},
-                {5851,1,1}, {5851,1,1,1.5,.9,1.05,.8,.2}}) {
+                {5850,2,1,10,.9,1.05,.8,.2}, {5851,1,1,10,.9,1.05,.8,.2},
+                {5851,2,0,10,.9,1.05,.8,.2}, {5851,2,1,0,.9,1.05,.8,.2},
+                {5851,2,1,10,.5,1.05,.8,.2}, {5851,2,1,10,.9,2,.8,.2},
+                {5851,2,1,10,.9,1.05,.99,.2}, {5851,2,1,10,.9,1.05,.8,.02},
+                {5851,2,1}, {5851,2,1,1.5,.9,1.05,.8,.2}}) {
             rejected.add(new Result(true,0,0,0,0) {
                 @Override public double[] getPythonOutput(){return bad;}
             });
@@ -195,6 +204,29 @@ public final class AutoTestBehaviorTest {
         for(double[] wheels:samples) {
             near(wheels[0],.45,"rejected pollen evidence searches left forward");
             near(wheels[1],-.45,"rejected pollen evidence searches right backward");
+        }
+    }
+    private static void testPythonFinderMovement(String path) throws Exception {
+        JSONArray rows = new JSONArray(new String(Files.readAllBytes(Paths.get(path)), StandardCharsets.UTF_8));
+        LLResult[] frames = new LLResult[rows.length()];
+        for(int i=0;i<frames.length;i++) {
+            JSONObject row=rows.getJSONObject(i);
+            JSONArray numbers=row.getJSONArray("packet");
+            double[] packet=new double[numbers.length()];
+            for(int j=0;j<packet.length;j++) packet[j]=numbers.getDouble(j);
+            frames[i]=new Result(row.getBoolean("valid"),row.getDouble("tx"),0,
+                    row.getLong("age_ms"),0,packet);
+            check(LimelightGPDetection.hasTarget(frames[i])==row.getBoolean("accepted"),
+                    "Python pixel result eligibility: "+row.getString("name"));
+        }
+        List<double[]> samples=run(false,frames);
+        for(int i=0;i<frames.length;i++) {
+            JSONObject row=rows.getJSONObject(i);
+            boolean accepted=row.getBoolean("accepted");
+            double turn=accepted?row.getDouble("tx")*.0015:.45;
+            for(int wheel=0;wheel<4;wheel++) near(samples.get(i)[wheel],
+                    (accepted?.25:0)+(wheel%2==0?turn:-turn),
+                    "Python pixels to motor command: "+row.getString("name"));
         }
     }
     private static void testUnusableResults() throws Exception {

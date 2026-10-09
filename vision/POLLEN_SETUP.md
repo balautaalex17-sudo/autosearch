@@ -1,3 +1,9 @@
+# Historical detector
+
+The active AutoSearch now requires `yellow_pollen.py` contract version 2.
+This older script emits version 1, which the current APK rejects.
+Use [YELLOW_POLLEN.md](YELLOW_POLLEN.md) for installation and current movement integration.
+
 # AutoSearch: yellow BIOBUZZ pollen
 
 This changes the active `Auto_BALL_SEARCH` Limelight path. It does not activate the

@@ -28,6 +28,7 @@ MIN_HOLES = 2
 CONFIRM_FRAMES = 3
 MAX_GAP_SECONDS = 0.20
 MAX_SEEDS = 64  # Fail closed if an unusually cluttered frame exceeds the budget.
+CONTRACT_VERSION = 2  # Java accepts this finder, not the older pollen pipeline.
 
 
 def _valid_image(image):
@@ -181,7 +182,7 @@ class PollenDetector:
     def process(self, image, now=None):
         now = time.monotonic() if now is None else float(now)
         self.sequence = self.sequence % 1000000000 + 1
-        packet = [5851, 1, 0, self.sequence, 0, 0, 0, 0]
+        packet = [5851, CONTRACT_VERSION, 0, self.sequence, 0, 0, 0, 0]
         output = np.empty((0, 1, 2), dtype=np.int32)
         valid = _valid_image(image) and math.isfinite(now)
         candidates, self.status = _analyze(image) if valid else ([], "INVALID INPUT")

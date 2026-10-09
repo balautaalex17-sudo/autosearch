@@ -169,7 +169,7 @@ class YellowPollenTest(unittest.TestCase):
             self.assertEqual(detector.process(scene(), now)[2][2], 0)
         contour, _, packet = self.confirmed(scene())
         self.assertEqual(len(packet), 8)
-        self.assertEqual(packet[:3], [5851, 1, 1])
+        self.assertEqual(packet[:3], [5851, 2, 1])
         self.assertTrue(all(math.isfinite(v) for v in packet))
         self.assertTrue(0.75 <= packet[4] <= 1.01)
         self.assertTrue(1 <= packet[5] <= 1.20)

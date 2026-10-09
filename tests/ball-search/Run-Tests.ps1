@@ -1,10 +1,18 @@
-param([string]$JavaHome='C:\Program Files\Android\Android Studio\jbr')
+param(
+    [string]$JavaHome='C:\Program Files\Android\Android Studio\jbr',
+    [string]$PythonExe
+)
 $ErrorActionPreference='Stop'
 & (Join-Path $PSScriptRoot 'Check-Ftc12Reference.ps1')
 $taskRoot=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $output=Join-Path $taskRoot 'build\autotest-behavior-tests'
 $sdk=Join-Path $taskRoot 'build\ball-search-sdk12'
 New-Item -ItemType Directory -Path $output,$sdk -Force | Out-Null
+if(-not $PythonExe){$PythonExe=Join-Path $taskRoot 'build\pollen-vision-venv\Scripts\python.exe'}
+if(-not (Test-Path -LiteralPath $PythonExe)){throw 'Pass -PythonExe with a Python environment containing OpenCV and NumPy.'}
+$movementFixtures=Join-Path $output 'yellow-movement.json'
+& $PythonExe (Join-Path $PSScriptRoot 'export_yellow_movement_fixtures.py') $movementFixtures
+if($LASTEXITCODE -ne 0){throw 'Python movement fixture generation failed.'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 foreach($artifact in @('RobotCore','Hardware')){
     $cache=Join-Path $env:USERPROFILE ('.gradle\caches\modules-2\files-2.1\org.firstinspires.ftc\'+$artifact+'\12.0.0')
@@ -35,6 +43,6 @@ $sources=@(
 )
 & (Join-Path $JavaHome 'bin\javac.exe') --release 8 -cp $classpath -d $output @sources
 if($LASTEXITCODE -ne 0){throw 'AutoTest fixture compilation failed.'}
-& (Join-Path $JavaHome 'bin\java.exe') -cp "$output;$classpath" AutoTestBehaviorTest 2>&1 | ForEach-Object {Write-Output $_.ToString()}
+& (Join-Path $JavaHome 'bin\java.exe') -cp "$output;$classpath" AutoTestBehaviorTest $movementFixtures 2>&1 | ForEach-Object {Write-Output $_.ToString()}
 if($LASTEXITCODE -ne 0){throw 'AutoTest behavior test failed.'}
 Write-Host 'No robot connection; real LimelightGPDetection and SDK12 results run against a test-only camera and lifecycle.'

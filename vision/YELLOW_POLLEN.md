@@ -65,7 +65,7 @@ Packet, compatible with `Hardware/PollenTargetFilter.java`:
 | Index | Meaning |
 |---:|---|
 | 0 | Marker 5851 |
-| 1 | Contract version 1 |
+| 1 | Contract version 2, identifies this finder |
 | 2 | 1 only when confirmed, otherwise 0 |
 | 3 | Frame counter, 1..1,000,000,000 |
 | 4 | Circularity of the outer convex hull |
@@ -75,6 +75,9 @@ Packet, compatible with `Hardware/PollenTargetFilter.java`:
 
 Java still requires valid results from pipeline 0, finite angles, age at most
 200 ms, and a valid evidence packet. It never falls back to generic `isValid()`.
+Only version 2 is accepted. The older `pollen_pipeline.py` emits version 1 and
+cannot trigger forward motion in the updated APK. Install this script and the
+matching APK together. Driver Station telemetry shows `yellow_pollen.py v2`.
 The packet counter is diagnostic; it is not a frozen-image watchdog.
 
 ## What to tune, and what cannot be assumed
@@ -109,6 +112,13 @@ Python tests use synthetic pixels, including brightness/rotation/size variations
 wrong colors, perforated non-round shapes, glare, blur, JPEG noise, multiple
 targets, loss, timing gaps, resolution changes and input/output integrity.
 They do not measure real camera accuracy or camera-side runtime.
+
+The Java runner also executes `export_yellow_movement_fixtures.py` to generate
+real finder packets from synthetic left, center and right balls, confirmation,
+loss/recovery, ambiguity and rejected objects. These packets pass through the
+production camera wrapper and OpMode with disposable motors. Injected horizontal
+angles represent Limelight measurements; this test does not calibrate camera angles.
+Pass `-PythonExe` to the runner when using an environment outside the local build folder.
 
 The existing autonomous routine searches at left +0.45/right -0.45 when no
 target is accepted, and drives forward at 0.25 when one is accepted. It has no

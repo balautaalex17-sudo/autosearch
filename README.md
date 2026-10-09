@@ -9,7 +9,7 @@ Select **Autonomous -> Auto_BALL_SEARCH** on the Driver Station.
 - With a usable target: drive forward at power `0.25`, steering with `tx * 0.0015`, clamped to `-0.4..0.4`.
 - Without a usable target: search clockwise, commanding both left motors `+0.45` and both right motors `-0.45`.
 - Both right motors use `REVERSE`, matching the left motors and this robot's reported mounting.
-- A usable result requires pipeline 0, a valid target, receipt age `0..200 ms`, finite angles and a confirmed pollen evidence packet.
+- A usable result requires pipeline 0, a valid target, receipt age `0..200 ms`, finite angles and a confirmed version 2 packet from `yellow_pollen.py`. Older detector packets are rejected.
 - Normal exit stops the motors and Limelight.
 
 There is no automatic distance/area stop in the active autonomous OpMode. Verify wheel directions with the wheels raised before driving. Local tests do not prove physical movement or camera detection accuracy.
@@ -18,8 +18,8 @@ There is no automatic distance/area stop in the active autonomous OpMode. Verify
 
 The Android APK and Limelight Python pipeline are installed separately. Building or installing the APK does not configure the camera.
 
-- Fresh detector: [`vision/yellow_pollen.py`](vision/yellow_pollen.py), with installation, packet format and camera settings in [`vision/YELLOW_POLLEN.md`](vision/YELLOW_POLLEN.md).
-- Earlier detector: [`vision/pollen_pipeline.py`](vision/pollen_pipeline.py), documented in [`vision/POLLEN_SETUP.md`](vision/POLLEN_SETUP.md).
+- Required active detector: [`vision/yellow_pollen.py`](vision/yellow_pollen.py). Install it as Python/SnapScript in **pipeline 0**, following [`vision/YELLOW_POLLEN.md`](vision/YELLOW_POLLEN.md). The Driver Station identifies this integration as `yellow_pollen.py v2`.
+- Earlier detector, retained for reference: [`vision/pollen_pipeline.py`](vision/pollen_pipeline.py), documented in [`vision/POLLEN_SETUP.md`](vision/POLLEN_SETUP.md). Its version 1 packets cannot trigger approach in this APK.
 
 The fresh detector has local pixel-test coverage; its documentation records that it has not yet been uploaded to the camera. Field tuning and validation remain necessary.
 
@@ -37,7 +37,7 @@ APK output: `TeamCode/build/outputs/apk/debug/TeamCode-debug.apk`.
 
 ```powershell
 python -m unittest discover -s tests/ball-search -p 'test_*.py'
-.\tests\ball-search\Run-Tests.ps1
+.\tests\ball-search\Run-Tests.ps1 -PythonExe 'C:\path\to\python.exe'
 ```
 
 Python tests require NumPy and OpenCV. Java/reference tests currently depend on the original FTC12 reference files at the Windows paths configured in `Check-Ftc12Reference.ps1` and `Run-Tests.ps1`, the local FTC12 Gradle cache and Android SDK. Those external reference files are not included here. Pass `-JavaHome` to the Java runner if your JDK is installed elsewhere.
