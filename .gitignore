@@ -1,4 +1,12 @@
 # Built application files
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.jks
+*.keystore
+# FTC's supplied debug signing key is required by build.common.gradle.
+!libs/ftc.debug.keystore
 *.apk
 *.aar
 *.ap_
