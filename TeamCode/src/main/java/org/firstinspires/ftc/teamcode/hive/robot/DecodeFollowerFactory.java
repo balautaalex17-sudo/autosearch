@@ -18,17 +18,11 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 public class DecodeFollowerFactory {
     public static FollowerConstants followerConstants = new FollowerConstants()
             .mass(16.4)
-            /*.forwardZeroPowerAcceleration(-30.71)
-            .lateralZeroPowerAcceleration(-70.07)*/
-            /*.useSecondaryTranslationalPIDF(true)
-            .translationalPIDFCoefficients(new PIDFCoefficients(0.09,0,0.005,0.02))
-            .secondaryTranslationalPIDFCoefficients(new PIDFCoefficients(0.2,0,0.02,0))*/
+
             .useSecondaryHeadingPIDF(true)
             .headingPIDFCoefficients(new PIDFCoefficients(1,0,0.05,0.02))
             .secondaryHeadingPIDFCoefficients(new PIDFCoefficients(3,0,0.3,0))
-            /*.drivePIDFCoefficients(new FilteredPIDFCoefficients(0.008,0,0.0005,0.6,0.05))
-            .secondaryDrivePIDFCoefficients(new FilteredPIDFCoefficients(0.006,0,0.0005,0.6,0))
-            .useSecondaryDrivePIDF(true)*/
+
             .predictiveBrakingCoefficients(new PredictiveBrakingCoefficients(0.15, 0.0880108182542742, 0.0021710111139285073))
             .centripetalScaling(0);
 
@@ -41,7 +35,6 @@ public class DecodeFollowerFactory {
                 .mecanumDrivetrain(driveConstants)
                 .build();
     }
-
 
     public static MecanumConstants driveConstants = new MecanumConstants()
             .maxPower(0.3)

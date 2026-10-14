@@ -1,10 +1,3 @@
-/*
- * PedroWrangler - BallWrangler backed by Pedro Pathing. Everything from the
- * base class works; pose verbs (searchAt / then / thenReturnTo) use the
- * follower's field localization, and go() owns follower.update() so paths and
- * localization both advance. Camera-relative verbs drive through
- * follower.setTeleOpDrive() so the localizer keeps running.
- */
 package org.firstinspires.ftc.teamcode.hive.wrapper;
 
 import com.pedropathing.follower.Follower;
@@ -34,19 +27,10 @@ public class PedroWrangler extends BallWrangler {
         this.follower = follower;
     }
 
-    /* ---------------- lifecycle ---------------- */
-
-    /** Arm a fresh run AND put the follower in teleop-drive mode so the
-     *  camera-relative verbs (setTeleOpDrive) have an effect immediately -
-     *  Pedro ignores drive input until startTeleopDrive() has been called.
-     *  goToPose()/followPath still works afterwards: it moves the follower out
-     *  of teleop mode for the duration of the path. */
     @Override public void start() {
         follower.startTeleopDrive();
         super.start();
     }
-
-    /* ---------------- field pose (Pedro knows where it is) ---------------- */
 
     @Override protected boolean hasPose() { return true; }
 
@@ -77,8 +61,6 @@ public class PedroWrangler extends BallWrangler {
         }
     }
 
-    /* ---------------- heading + rotation (Pedro heading is CCW+) ---------------- */
-
     @Override protected double headingRad() {
         return follower.getPose().getHeading();
     }
@@ -87,10 +69,6 @@ public class PedroWrangler extends BallWrangler {
         return -wrap(headingRad() - startHeadingRad);
     }
 
-    /* ---------------- motion ---------------- */
-
-    /** BallWrangler's turn is + = CLOCKWISE (matching BallChaseController);
-     *  Pedro's teleop drive is fwd +, strafe + = LEFT, turn + = CCW. */
     @Override protected void driveRobot(double fwd, double strafe, double turnCw) {
         if (!Double.isFinite(fwd) || !Double.isFinite(strafe) || !Double.isFinite(turnCw)) { fwd = strafe = turnCw = 0; }
         follower.setTeleOpDrive(fwd, -strafe, -turnCw, true);

@@ -6,7 +6,6 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.hive.*;
 
-/** Preview and calibration only. This OpMode never obtains or powers a motor. */
 @TeleOp(name = "Hive Vision Setup", group = "Hive")
 public class HiveVisionSetup extends LinearOpMode {
     private static final String[] NAMES = {

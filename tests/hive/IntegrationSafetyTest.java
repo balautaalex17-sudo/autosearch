@@ -10,7 +10,6 @@ import org.firstinspires.ftc.teamcode.hive.wrapper.*;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Actual robot defaults + real FTC12 result parsing; no network or physical devices. */
 public final class IntegrationSafetyTest {
     static int checks;
     static void check(boolean ok, String message) {

@@ -6,7 +6,6 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import org.firstinspires.ftc.teamcode.hive.*;
 
-/** Direct camera chase. The subclass enables the optional DECODE Pinpoint planner. */
 @Autonomous(name = "Hive Ball Search", group = "Hive")
 public class HiveAuto extends LinearOpMode {
     protected boolean usesPinpoint() { return false; }

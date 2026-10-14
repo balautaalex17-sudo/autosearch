@@ -1,8 +1,3 @@
-/*
- * BallChaseFollower - hybrid ball collection for AUTO: Pedro plans the
- * approach, the camera finishes (SCAN/TRAVEL/TURN/CHASE/PICKUP/DONE).
- * Class docs moved to MODULES.md (#ballchasefollower).
- */
 package org.firstinspires.ftc.teamcode.hive;
 
 import com.pedropathing.follower.Follower;
@@ -23,10 +18,6 @@ public class BallChaseFollower {
 
     public enum State { IDLE, SCAN, TRAVEL, TURN, CHASE, PICKUP, DONE }
 
-    /* All tunables live in ONE file: HiveConfig. This class reads them at point
-     * of use, so editing HiveConfig (or a config system driving it at runtime)
-     * takes effect immediately - nothing is copied here at class load. */
-
     private static class Ball {
         double x, y;
         int n = 1;
@@ -36,7 +27,7 @@ public class BallChaseFollower {
 
     private final Follower follower;
     private final BallTracker tracker;
-    private final DcMotor intake;                         // may be null
+    private final DcMotor intake;
 
     private State state = State.IDLE;
     private State afterTurn = State.SCAN;
@@ -57,14 +48,14 @@ public class BallChaseFollower {
 
     private int pickups = 0;
     private int confirmedPickups = 0;
-    private int maxPickups = 0;                           // 0 = unlimited
-    private int failedPickups = 0;                        // dwell elapsed but unconfirmed within the confirm window
+    private int maxPickups = 0;
+    private int failedPickups = 0;
     private PickupConfirmer pickConfirm = null;
-    private int searchSteps = 0;                          // consecutive EMPTY scans without finding a ball
-    private int failedApproaches = 0;                     // consecutive TRAVEL timeouts; NOT reset on re-find
-    private boolean budgetUserSet = false;                // explicit setTimeBudgetSec() beats the HiveConfig default
+    private int searchSteps = 0;
+    private int failedApproaches = 0;
+    private boolean budgetUserSet = false;
     private double budgetSec = Double.MAX_VALUE;
-    private long lastSampleFrame = -1;                    // frame id the SCAN sampler last consumed
+    private long lastSampleFrame = -1;
 
     public BallChaseFollower(Follower follower, BallTracker tracker, DcMotor intakeOrNull) {
         this.follower = follower;
@@ -72,14 +63,10 @@ public class BallChaseFollower {
         this.intake = intakeOrNull;
     }
 
-    /** Convenience: build a default BallTracker over the Limelight for you. */
     public BallChaseFollower(Follower follower, Limelight3A limelight, DcMotor intakeOrNull) {
         this(follower, new BallTracker(limelight), intakeOrNull);
     }
 
-    /* ---------------- public API ---------------- */
-
-    /** Which classes to chase; delegated straight to the tracker. */
     public void setAllowedClasses(Set<Integer> classes) { tracker.setAllowedClasses(classes); }
     public void setAllowedClasses(Integer... classes)     { tracker.setAllowedClasses(classes); }
 
@@ -89,9 +76,6 @@ public class BallChaseFollower {
     public int getPickups()                { return pickups; }
     public int getFailedPickups()          { return failedPickups; }
 
-    /** Set a sensor check for a real ball entering the intake (color sensor,
-     *  beam break, or current spike). Without one, pickups are counted after
-     *  every dwell. */
     public void setPickupConfirmer(PickupConfirmer c) { pickConfirm = c; }
     public State getState()                { return state; }
     public boolean isDone()                { return state == State.DONE; }
@@ -163,8 +147,6 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
         }
     }
 
-    /* ---------------- states ---------------- */
-
     private void doScan() {
         drive(0, 0, 0);
         setIntake(0);
@@ -180,9 +162,7 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
     }
 
     private void sampleDetections(Pose pose) {
-        // Only use frames captured after the stop (staleness in ms, both sides),
-        // and only GENUINELY NEW frames - re-polling the same camera frame must
-        // not double-count a ball into the scan.
+
         if (tracker.getStalenessMs() > stateTimer.milliseconds() - HiveConfig.SETTLE_MS) return;
         long f = tracker.getFrame();
         if (f == lastSampleFrame) return;
@@ -202,7 +182,7 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
     private void addSample(double x, double y, long frame) {
         for (Ball b : samples) {
             if (Math.hypot(b.x - x, b.y - y) < HiveConfig.MERGE_RADIUS) {
-                if (b.lastFrame == frame) return; // Overlapping boxes in one frame are one observation.
+                if (b.lastFrame == frame) return;
                 b.lastFrame = frame;
                 b.x = (b.x * b.n + x) / (b.n + 1);
                 b.y = (b.y * b.n + y) / (b.n + 1);
@@ -214,7 +194,7 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
     }
 
     private void finishScan(Pose pose) {
-        // Keep out-of-view balls, drop ones that should be right in front of the camera.
+
         List<Ball> next = new ArrayList<>();
         for (Ball b : memory) {
             if (!inView(b, pose)) next.add(b);
@@ -244,7 +224,7 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
         if (dist > HiveConfig.FOLLOWER_APPROACH_DIST + 4.0) {
             startTravel(pose, target, heading);
         } else {
-            startTurn(heading, State.CHASE);   // already close: just face it
+            startTurn(heading, State.CHASE);
         }
     }
 
@@ -255,11 +235,10 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
                 HiveConfig.FIELD_MIN, HiveConfig.FIELD_MAX);
 
         if (Math.hypot(ax - pose.getX(), ay - pose.getY()) < 3.0) {
-            startTurn(heading, State.CHASE);   // zero-length path guard
+            startTurn(heading, State.CHASE);
             return;
         }
 
-        // Shortest-way heading change, so we never spin across the +-pi seam.
         double endHeading = pose.getHeading() + wrap(heading - pose.getHeading());
 
         PathChain path = follower.pathBuilder()
@@ -279,11 +258,11 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
         } else if (stateTimer.milliseconds() > HiveConfig.TRAVEL_TIMEOUT_MS) {
             follower.breakFollowing();
             teleop = false;
-            searchSteps++;                 // a timed-out travel is also not a find
-            failedApproaches++;            // and one more failed approach - this is NOT reset on re-find
+            searchSteps++;
+            failedApproaches++;
             if (searchSteps >= HiveConfig.SEARCH_MAX_STEPS
                     || failedApproaches >= HiveConfig.SEARCH_MAX_STEPS) { finish(); return; }
-            enter(State.SCAN);             // stuck or blocked: re-plan from wherever we are
+            enter(State.SCAN);
         }
     }
 
@@ -295,7 +274,7 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
 
     private void doTurn() {
         setIntake(0);
-        double err = wrap(turnTarget - follower.getPose().getHeading());   // + = need CCW
+        double err = wrap(turnTarget - follower.getPose().getHeading());
         if (Math.abs(err) < Math.toRadians(HiveConfig.TURN_TO_TOL_DEG)
                 || stateTimer.milliseconds() > HiveConfig.TURN_TIMEOUT_MS) {
             drive(0, 0, 0);
@@ -305,7 +284,7 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
         double cmd = Range.clip(err * HiveConfig.TURN_TO_KP, -HiveConfig.TURN_TO_MAX, HiveConfig.TURN_TO_MAX);
         if (Math.abs(cmd) < HiveConfig.TURN_TO_MIN) cmd = Math.copySign(HiveConfig.TURN_TO_MIN, err);
         double tol = Math.toRadians(HiveConfig.TURN_TO_TOL_DEG);
-        cmd *= Math.min(1.0, Math.abs(err) / (2.0 * tol));   // EASE into the 4 deg stop: no overshoot past it
+        cmd *= Math.min(1.0, Math.abs(err) / (2.0 * tol));
         drive(0, 0, cmd);
     }
 
@@ -346,9 +325,7 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
         }
 
         if (s != null) {
-            // predicted: locked ball briefly missing (fresh lock) - mirror the
-            // real-loss handling for close balls (coast, else pickup); otherwise keep
-            // facing the last-known angle at reduced power without re-planning.
+
             boolean wasClose = lastSeenDist <= HiveConfig.COAST_MAX_DIST;
             if (wasClose) {
                 if (lastSeen.milliseconds() < HiveConfig.COAST_MS) {
@@ -360,9 +337,7 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
                 enter(State.PICKUP);
                 return;
             }
-            // A predicted turn uses the last-known angle, which goes STALE while
-            // the ball is missing - after PREDICT_TURN_MS of no real sighting,
-            // hold position instead of creeping toward an old angle.
+
             if (lastSeen.milliseconds() > HiveConfig.PREDICT_TURN_MS) {
                 drive(0, 0, 0);
                 return;
@@ -373,11 +348,10 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
             return;
         }
 
-        // fully lost (lock dropped or never established)
         if (chaseSawBall && lastSeenDist <= HiveConfig.COAST_MAX_DIST) {
             if (lastSeen.milliseconds() < HiveConfig.COAST_MS) {
                 setIntake(HiveConfig.INTAKE_POWER);
-                drive(HiveConfig.COAST_POWER, 0, 0);   // ball went under the camera: keep going straight
+                drive(HiveConfig.COAST_POWER, 0, 0);
             } else {
                 drive(0, 0, 0);
                 enter(State.PICKUP);
@@ -387,7 +361,7 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
 
         drive(0, 0, 0);
         if (lastSeen.milliseconds() > HiveConfig.CHASE_LOST_MS) {
-            tracker.reset();                 // stale lock/candidate must not re-adopt the last ball
+            tracker.reset();
             if (currentTarget != null) memory.remove(currentTarget);
             enter(State.SCAN);
         }
@@ -400,22 +374,19 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
 
         boolean confirmed = pickConfirm == null || pickConfirm.isBallInIntake();
         if (!confirmed) {
-            // Missed grab (ball bounced off / rolled away): keep the intake
-            // on, but give up waiting past the confirm window instead of
-            // crediting a pickup the robot never made. A window <= 0 is a
-            // ONE-SHOT check at the end of the dwell - never wait forever.
+
             if (HiveConfig.PICKUP_CONFIRM_MS <= 0
                     || stateTimer.milliseconds() >= HiveConfig.PICKUP_DWELL_MS + HiveConfig.PICKUP_CONFIRM_MS) {
                 failedPickups++;
                 tracker.reset();
-                enter(State.SCAN);   // drop the lock and re-plan / retry
+                enter(State.SCAN);
             }
             return;
         }
 
         pickups++;
         if (pickConfirm != null) confirmedPickups++;
-        failedApproaches = 0;        // a real pickup proves the field is reachable again
+        failedApproaches = 0;
         double cx, cy;
         boolean haveCoords = true;
         if (haveChaseBall) { cx = lastChaseX; cy = lastChaseY; }
@@ -446,9 +417,6 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
         state = State.DONE;
     }
 
-    /* ---------------- geometry ---------------- */
-
-    /** (tx, ty) in degrees -> field (x, y) of a ball on the floor, or null if above the horizon. */
     private double[] project(double txDeg, double tyDeg, Pose pose) {
         double p = Math.toRadians(HiveConfig.CAM_PITCH_DEG);
         double h = HiveConfig.CAM_H - HiveConfig.BALL_H;
@@ -459,8 +427,8 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
         if (denom <= 0.02) return null;
         double s = h / denom;
 
-        double xr = s * (Math.cos(p) + tanTy * Math.sin(p)) + HiveConfig.CAM_X_OFFSET;   // robot frame, forward
-        double yr = -s * tanTx + HiveConfig.CAM_Y_OFFSET;                                // robot frame, left
+        double xr = s * (Math.cos(p) + tanTy * Math.sin(p)) + HiveConfig.CAM_X_OFFSET;
+        double yr = -s * tanTx + HiveConfig.CAM_Y_OFFSET;
 
         double th = pose.getHeading();
         double fx = pose.getX() + xr * Math.cos(th) - yr * Math.sin(th);
@@ -468,7 +436,6 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
         return Double.isFinite(fx) && Double.isFinite(fy) ? new double[]{fx, fy} : null;
     }
 
-    /** Is a ball at this field position inside the usable part of the camera image? */
     private boolean inView(Ball b, Pose pose) {
         double dxw = b.x - pose.getX();
         double dyw = b.y - pose.getY();
@@ -503,15 +470,12 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
         return best;
     }
 
-    /* ---------------- helpers ---------------- */
-
     private void enter(State s) {
         state = s;
         stateTimer.reset();
         if (s == State.SCAN) samples.clear();
         if (s == State.CHASE) {
-            // drop any tracker lock (possibly stale from the travel/settled
-            // frames) so the camera-only final approach starts clean
+
             tracker.reset();
             lastSeen.reset();
             lastSeenDist = Double.MAX_VALUE;
@@ -524,7 +488,6 @@ t.addData("hunt", "%s  completed attempts=%d/%s failed=%d  remembered=%d", state
         }
     }
 
-    /** Robot-centric drive through Pedro (keeps localization running). fwd +, strafe + = LEFT, turn + = CCW. */
     private void drive(double fwd, double strafe, double turn) {
         if (!Double.isFinite(fwd) || !Double.isFinite(strafe) || !Double.isFinite(turn)) { fwd = strafe = turn = 0; }
         follower.setTeleOpDrive(fwd, strafe, turn, true);

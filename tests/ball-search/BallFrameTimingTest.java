@@ -32,11 +32,11 @@ public final class BallFrameTimingTest {
 
         timing = new BallFrameTiming();
         LimelightBallSearchController.Settings settings = new LimelightBallSearchController.Settings();
-        settings.stopAreaPercent = 2; // Measured-area fixture in percent, not pixels.
+        settings.stopAreaPercent = 2;
         LimelightBallSearchController controller = new LimelightBallSearchController(settings);
         boolean drove = false, sawExpired = false;
         for (int ms = 0; ms <= 1600; ms += 10) {
-            // Camera freezes at 300 ms, but the HTTP server keeps serving that same result.
+
             double imageTime = 10000 + Math.min(ms / 40 * 40, 280);
             boolean healthy = timing.isFresh(ms, imageTime, 0, 20, 30, 200);
             LimelightBallSearchController.Command command = controller.update(ms / 1000.0,

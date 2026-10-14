@@ -1,8 +1,7 @@
-# Fresh yellow pollen detector
+# Yellow pollen detector
 
-`yellow_pollen.py` is a new implementation. It does not import or modify the
-older `pollen_pipeline.py`, and it does not require a neural-network model.
-It is intended for the yellow perforated ball shown in this chat.
+`yellow_pollen.py` detects yellow perforated BIOBUZZ pollen using OpenCV.
+It does not require a neural-network model.
 
 ## Algorithm, in order
 
@@ -21,12 +20,12 @@ It is intended for the yellow perforated ball shown in this chat.
 6. Return the confirmed outline to Limelight, which computes its standard target
    measurements. Return the eight-number evidence packet used by Java as well.
 
-This is a set of measurable checks, not a claim that any yellow object is pollen.
+Similar perforated yellow objects can pass these checks.
 The quality score used to resolve candidate ordering is not a probability.
 
 ## Starting camera settings
 
-Use the settings verified in the camera view in this chat:
+Starting settings from the previous camera configuration:
 
 | Setting | Value |
 |---|---:|
@@ -37,10 +36,9 @@ Use the settings verified in the camera view in this chat:
 | Sensor gain | 15 |
 | Red / blue balance | 1273 / 1479 |
 
-These settings were checked with the **previous neural detector**, not with this
-new Python script on the camera. The neural confidence value 0.50 has no role in
-this algorithm. Do not increase gain or exposure just to make the whole room
-bright: the yellow surface needs usable detail, without excessive noise or blur.
+These settings need checking with the Python pipeline under field lighting.
+Neural confidence settings do not affect this algorithm. Adjust exposure and
+gain to preserve yellow surface detail and limit motion blur.
 
 ## Integration and installation
 
@@ -99,12 +97,12 @@ The packet counter is diagnostic; it is not a frozen-image watchdog.
 
 ## Local verification
 
-From `C:\Users\cycla\Desktop\Robotica\AutoBallSearch-Android`:
+From the project root:
 
 ```powershell
 & .\build\pollen-vision-venv\Scripts\python.exe .\tests\ball-search\test_yellow_pollen.py
 .\tests\ball-search\Run-Tests.ps1
-$env:JAVA_HOME = 'C:\Users\cycla\Desktop\Robotica\learning-docs\working\ball-search-verification\java17\jdk-17.0.20.1+1'
+$env:JAVA_HOME = 'C:\path\to\jdk-17'
 .\gradlew.bat :TeamCode:assembleDebug --console=plain --no-configuration-cache
 ```
 

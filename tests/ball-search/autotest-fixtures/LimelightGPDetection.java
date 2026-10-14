@@ -1,7 +1,7 @@
 package org.firstinspires.ftc.teamcode.Hardware;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
-/** Test-only camera results. Never included in the Android app. */
+
 public class LimelightGPDetection {
     public static boolean[] valid;
     public static double[] tx;

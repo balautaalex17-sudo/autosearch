@@ -1,24 +1,3 @@
-/*
- * Copyright (c) 2024 Phil Malone
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- */
-
 package org.firstinspires.ftc.teamcode.Auto;
 
 import android.graphics.Canvas;
@@ -36,7 +15,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** FTC circle-sample detection with a synchronized, timestamped result for autonomous driving. */
 public final class WebcamBallProcessor implements VisionProcessor, AutoCloseable {
     public static final class DetectionFrame {
         public final long captureTimeNanos, completedTimeNanos;
@@ -59,7 +37,7 @@ public final class WebcamBallProcessor implements VisionProcessor, AutoCloseable
     private boolean closed;
 
     public WebcamBallProcessor(ColorRange colorRange) {
-        // Exact detector settings from the supplied FTC 12.0 circle example.
+
         colorLocator = new ColorBlobLocatorProcessor.Builder()
                 .setTargetColorRange(colorRange)
                 .setContourMode(ColorBlobLocatorProcessor.ContourMode.EXTERNAL_ONLY)
@@ -97,7 +75,7 @@ public final class WebcamBallProcessor implements VisionProcessor, AutoCloseable
                         circle.getRadius(), blob.getContourArea(), width, height);
                 if (target != null) targets.add(target);
             }
-            // Fresh frames without balls are healthy: they allow the search to run.
+
             latestFrame = new DetectionFrame(captureTimeNanos, targets, true, "Webcam frame processed");
         } catch (RuntimeException failure) {
             latestFrame = new DetectionFrame(captureTimeNanos, targets, false,
@@ -108,7 +86,7 @@ public final class WebcamBallProcessor implements VisionProcessor, AutoCloseable
 
     public static BallSearchController.Target targetFromCircle(double x, double y, double radius,
             double area, int width, int height) {
-        // Exact măsurătorile din exemplul FTC: pixeli, fără diametru real sau distanță.
+
         BallSearchController.Target target = new BallSearchController.Target("ball", x, y, radius, area, width, height);
         return target.isUsable() ? target : null;
     }

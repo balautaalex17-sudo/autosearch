@@ -48,10 +48,9 @@ https://github.com/hivevisionftc/Hive-Vision/releases/tag/v2.0.0
 
 ## Calibration with the photo estimate
 
-The starting lens height is **24 cm**, estimated from the user's 2026-10-14 robot
-photo, with approximately **+/-5 cm uncertainty**. It is explicitly displayed as
-an estimate. Camera tilt starts at **0 degrees**, a provisional level-mount
-assumption. These are not measurements or camera calibration results.
+Lens height starts at **24 cm**, estimated from a robot photo with approximately
+**+/-5 cm uncertainty**. Camera tilt starts at **0 degrees**. Check both values
+on the robot before relying on the distance estimate.
 
 The setup screen uses centimetres and degrees; Hive and Pedro internally use
 inches and radians where indicated. Values are saved on this Robot Controller
@@ -67,7 +66,7 @@ and survive restarting the OpMode or installing an update with app data retained
 For a direct driving test, enter the actual **ball centre height** and
 **camera-to-ball floor distance at pickup**, check the provisional tilt, and
 mark the **wheel directions checked** field after a wheels-raised test. Height
-can remain the photo estimate, as requested. Unset ball size/pickup distance
+can remain estimated during setup. Unset ball size/pickup distance
 keeps automatic motion blocked and the setup screen gives the exact reason.
 Measure ball centre height for the selected game element, not the old green ball.
 
@@ -85,7 +84,7 @@ The current template field bounds are 6..138 inches; paths are not obstacle-awar
 ## Robot mapping and first-test limits
 
 - Motors: `leftfront`, `rightfront`, `leftrear`, `rightrear`, all **REVERSE**, BRAKE,
-  RUN_WITHOUT_ENCODER. This follows the later AutoSearch motor correction.
+  RUN_WITHOUT_ENCODER.
 - Limelight: `limelight`. Intake: `motor_intake`, FORWARD, BRAKE.
 - No old turret, launcher servos or old colour sensors are commanded.
 - Direct forward power maximum **0.15**, search turn **0.20**, final approach turn

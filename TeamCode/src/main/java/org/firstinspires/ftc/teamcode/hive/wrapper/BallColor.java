@@ -1,8 +1,3 @@
-/*
- * BallColor - the three ball classes the Latin detector can report, mapped to
- * the teamcode class ids (0 = yellow_pollen, 1 = red_nectar, 2 = blue_nectar).
- * CONFIRM those ids against the Limelight web UI pipeline label list.
- */
 package org.firstinspires.ftc.teamcode.hive.wrapper;
 
 import org.firstinspires.ftc.teamcode.hive.BallTracker;
@@ -18,7 +13,6 @@ public enum BallColor {
         this.classId = classId;
     }
 
-    /** Reverse lookup, or null when the id is not one of ours. */
     public static BallColor fromClassId(int classId) {
         for (BallColor c : values()) {
             if (c.classId == classId) return c;

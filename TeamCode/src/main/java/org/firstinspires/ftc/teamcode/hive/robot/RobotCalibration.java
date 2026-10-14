@@ -3,11 +3,10 @@ package org.firstinspires.ftc.teamcode.hive.robot;
 import android.content.SharedPreferences;
 import org.firstinspires.ftc.teamcode.hive.HiveConfig;
 
-/** Centimetres in the operator screen, inches inside Hive/Pedro. Estimates stay labelled. */
 public final class RobotCalibration {
-    public double cameraHeightCm = 24.0; // Photo estimate, 2026-10-14, approximately +/-5 cm.
+    public double cameraHeightCm = 24.0;
     public boolean heightMeasured;
-    public double cameraPitchDeg = 0.0; // Provisional level mount; check or solve from a known distance.
+    public double cameraPitchDeg = 0.0;
     public double ballCenterCm = Double.NaN;
     public double pickupDistanceCm = Double.NaN;
     public double cameraForwardCm = Double.NaN;

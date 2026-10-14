@@ -1,13 +1,3 @@
-/*
- * WrapperLogicTest - desktop self-test for the verb wrapper. Runs the pure
- * logic (color mapping, scoring, find/count selection, field projection, chain
- * semantics: timeouts, fallbacks, conditional skips, cross-wrangler then(),
- * gather/pickup counting, full-sensor stop, time budget, pose-fail fast path,
- * intake/reverse verbs) through a hardware-free subclass feeding scripted
- * sightings - no Limelight, no motors. Compile with the real tree and run:
- *
- *     java -cp <compile-dir> org.firstinspires.ftc.teamcode.hive.wrapper.WrapperLogicTest
- */
 package org.firstinspires.ftc.teamcode.hive.wrapper;
 
 import com.qualcomm.hardware.limelightvision.Limelight3A;
@@ -19,7 +9,6 @@ import java.util.List;
 
 public class WrapperLogicTest extends BallWrangler {
 
-    /** Records every drive command so tests can assert what actually got driven. */
     static class DriveLog {
         final double fwd, strafe, turn;
         DriveLog(double fwd, double strafe, double turn) { this.fwd = fwd; this.strafe = strafe; this.turn = turn; }
@@ -29,11 +18,9 @@ public class WrapperLogicTest extends BallWrangler {
     final List<DriveLog> drives = new ArrayList<>();
     final List<Double> intakeLog = new ArrayList<>();
 
-    /** When true, trackerUpdate() returns `scripted` instead of the (null) tracker. */
     boolean scriptedSighting = false;
     BallTracker.Sighting scripted = null;
 
-    /** When true, isFull() reports the intake is full (stops gathers). */
     boolean simulateFull = false;
 
     private WrapperLogicTest() {
@@ -146,8 +133,8 @@ public class WrapperLogicTest extends BallWrangler {
     private static void testFindAndCount() {
         System.out.println("find / count");
         WrapperLogicTest w = new WrapperLogicTest();
-        w.addRed(-5, 10, 0.9, 0.60);   // far red, BIGGEST blob
-        w.addRed( 3,  3, 0.8, 0.20);   // nearest red
+        w.addRed(-5, 10, 0.9, 0.60);
+        w.addRed( 3,  3, 0.8, 0.20);
         w.addBlue(-8,  8, 0.75, 0.10);
 
         check(w.canSee(), "canSee() any ball");
@@ -215,11 +202,11 @@ public class WrapperLogicTest extends BallWrangler {
     private static void testGather() {
         System.out.println("chain: grabUpTo / gather");
         long oldDwell = HiveConfig.PICKUP_DWELL_MS;
-        HiveConfig.PICKUP_DWELL_MS = 20;             // shrink the pickup dwell for the test
+        HiveConfig.PICKUP_DWELL_MS = 20;
         try {
             WrapperLogicTest w = new WrapperLogicTest();
-            w.addRed(-10, -8, 0.9, 0.3);                // far red
-            w.addRed(-2, -3, 0.85, 0.2);                // near red
+            w.addRed(-10, -8, 0.9, 0.3);
+            w.addRed(-2, -3, 0.85, 0.2);
             w.scriptedSighting = true;
             w.scripted = new BallTracker.Sighting(BallTracker.CLASS_RED, 0.4, -6.0, 0.9, false, 5.0);
             w.grabUpTo(2);
@@ -284,7 +271,7 @@ public class WrapperLogicTest extends BallWrangler {
     private static void testTimersStartOnEnter() {
         System.out.println("timers start when the step starts");
         WrapperLogicTest w = new WrapperLogicTest();
-        w.backOff(0.5);                        // ~80 ms of driving, scheduled well ahead
+        w.backOff(0.5);
         try { Thread.sleep(200); } catch (InterruptedException e) { return; }
         pump(w, 1000);
         int back = 0;
@@ -305,12 +292,8 @@ public class WrapperLogicTest extends BallWrangler {
         check(w.isDone(), "empty chain finishes immediately");
     }
 
-    /** Subclass that simulates real rotation: driveRobot turns feed an
-     *  estimated heading, so scan()'s sweep logic can be exercised with no
-     *  motors and no heading sensor (same sign conventions as MecanumWrangler:
-     *  turn + = clockwise, heading CCW+). */
     static class RotHarness extends WrapperLogicTest {
-        static final double TURN_RATE = 8.0, DT = 0.02;   // rad per power-sec, loop period
+        static final double TURN_RATE = 8.0, DT = 0.02;
         double heading = 0;
 
         @Override protected void driveRobot(double fwd, double strafe, double turn) {
@@ -326,12 +309,10 @@ public class WrapperLogicTest extends BallWrangler {
         return false;
     }
 
-    /** Scripts detections + staleness straight into a BallTracker (laptop test
-     *  of the lock/gating logic - no Limelight). */
     static final class ScriptedSource implements BallTracker.DetectionSource {
         List<BallTracker.RawDet> dets = new ArrayList<>();
         long staleness = 0;
-        long frame = 1;   // DetectionSource report id - bump per feed so the tracker sees distinct frames
+        long frame = 1;
         @Override public List<BallTracker.RawDet> latest() { return dets; }
         @Override public long stalenessMs() { return staleness; }
         @Override public long frame() { return frame; }
@@ -358,8 +339,8 @@ public class WrapperLogicTest extends BallWrangler {
     private static void testCondFailOrElse() {
         System.out.println("chain: failed grab inside ifSeen triggers orElse");
         WrapperLogicTest w = new WrapperLogicTest();
-        w.addRed(-4, -2, 0.9, 0.3);              // visible at the gate...
-        w.ifSeen(RED).grab(RED).orElse(() -> w.backOff(0.1));   // ...but never reachable
+        w.addRed(-4, -2, 0.9, 0.3);
+        w.ifSeen(RED).grab(RED).orElse(() -> w.backOff(0.1));
         pump(w, 2000);
         check(w.isDone(), "failed conditional chain finished");
         check(droveReverse(w), "grab gave up inside ifSeen -> orElse fired");
@@ -368,10 +349,10 @@ public class WrapperLogicTest extends BallWrangler {
     private static void testCondOrGiveUpCap() {
         System.out.println("chain: orGiveUp(sec) really caps ifSeen().grab()");
         WrapperLogicTest w = new WrapperLogicTest();
-        w.addRed(0, -8, 0.9, 0.3);              // visible at the gate...
+        w.addRed(0, -8, 0.9, 0.3);
         w.scriptedSighting = true;
         w.scripted = new BallTracker.Sighting(BallTracker.CLASS_RED, 0.0, -10.0, 0.9, false, 40.0);
-        w.ifSeen(RED).grab(RED).orGiveUp(0.10).orElse(() -> w.backOff(0.1));  // ...but never arrives
+        w.ifSeen(RED).grab(RED).orGiveUp(0.10).orElse(() -> w.backOff(0.1));
         long t0 = System.currentTimeMillis();
         pump(w, 2500);
         long dt = System.currentTimeMillis() - t0;
@@ -413,7 +394,7 @@ public class WrapperLogicTest extends BallWrangler {
     private static void testGatherFailCap() {
         System.out.println("chain: gather gives up after GRAB_FAIL_LIMIT lost chases");
         WrapperLogicTest w = new WrapperLogicTest();
-        w.addRed(-4, -2, 0.9, 0.3);            // found by findNearest but never visible to the tracker
+        w.addRed(-4, -2, 0.9, 0.3);
         w.grabUpTo(5);
         long t0 = System.currentTimeMillis();
         pump(w, 5000);
@@ -455,20 +436,17 @@ public class WrapperLogicTest extends BallWrangler {
         BallTracker.Sighting s1 = t.update();
         check(s1 != null && s1.classId == BallTracker.CLASS_RED, "first lock adopts the visible red");
 
-        // red drifts, and a BLUE appears 6 deg away - well inside LOCK_GATE_DEG
         src.dets = detsOf(new BallTracker.RawDet(BallTracker.CLASS_RED, -2.0, -7.5, 0.9, 0.3),
                           new BallTracker.RawDet(BallTracker.CLASS_BLUE, 6.0, -6.0, 0.9, 0.3));
         BallTracker.Sighting s2 = t.update();
         check(s2 != null && !s2.predicted && s2.classId == BallTracker.CLASS_RED,
                 "blue within 12 deg does not steal the lock (still real red)");
 
-        // red now occluded, blue alone: still the (RED) lock coasting on predicted angles
         src.dets = detsOf(new BallTracker.RawDet(BallTracker.CLASS_BLUE, 6.0, -6.0, 0.9, 0.3));
         BallTracker.Sighting s3 = t.update();
         check(s3 != null && s3.classId == BallTracker.CLASS_RED && s3.predicted,
                 "red occluded -> coast on predicted red, not adopt blue");
 
-        // beyond LOCK_LOST_MS the lock drops; only then is blue fair game
         try { Thread.sleep(310); } catch (InterruptedException e) { return; }
         BallTracker.Sighting drop = t.update();
         check(drop == null, "red gone past LOCK_LOST_MS -> lock dropped (no target)");

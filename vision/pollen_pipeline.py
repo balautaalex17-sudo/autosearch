@@ -1,19 +1,12 @@
-"""Limelight pipeline 0: FTC 12 color/blob logic with BIOBUZZ pollen filters.
-
-Install this file in Limelight's Python/SnapScript pipeline, not on the Hub.
-Input is BGR, per Limelight's runPipeline API. Thresholds need field validation.
-See POLLEN_SETUP.md for sources, tradeoffs, calibration and packet layout.
-"""
 import math
 import time
 import cv2
 import numpy as np
 
-# Official am-5851_yellow drawing: inches. CAD outer sphere radius is 1.4 in.
 POLLEN_DIAMETER_MM = 2.8 * 25.4
 HOLE_DIAMETER_MM = 0.4 * 25.4
 HOLE_TO_BALL_RATIO = HOLE_DIAMETER_MM / POLLEN_DIAMETER_MM
-# FTC SDK 12.0 ColorRange.YELLOW, in YCrCb (brightness + two color channels).
+
 YELLOW_MIN = (32, 128, 0)
 YELLOW_MAX = (255, 170, 120)
 MIN_CIRCULARITY = 0.75
@@ -22,30 +15,28 @@ MIN_DENSITY = 0.90
 MIN_CIRCLE_FILL = 0.82
 MIN_YELLOW_COVERAGE = 0.45
 MAX_YELLOW_COVERAGE = 0.96
-MIN_DIAMETER_320 = 32  # Holes must be resolvable; deliberately rejects distant dots.
+MIN_DIAMETER_320 = 32
 CONFIRM_FRAMES = 3
 _previous = None
 _streak = 0
 _sequence = 0
 _last_time = 0.0
 
-
 def yellow_mask(image):
     raw = cv2.inRange(cv2.cvtColor(image, cv2.COLOR_BGR2YCrCb), YELLOW_MIN, YELLOW_MAX)
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     return cv2.bitwise_and(raw, cv2.inRange(hsv, (18, 80, 45), (40, 255, 255)))
 
-
 def find_candidates(image):
-    """Return shape-qualified candidates; never interpret CAD RGB as camera RGB."""
+
     height, width = image.shape[:2]
     scale = width / 320.0
-    # FTC circle sample smooths colors, closes perimeter divots, then fits circles.
+
     blurred = cv2.GaussianBlur(image, (5, 5), 0)
-    # Also require actual chroma: neutral white/gray lies near the broad YCrCb boundary.
+
     raw = yellow_mask(image)
     smooth = yellow_mask(blurred)
-    # Keep the raw mask for hole/color checks. Closing is only for the outer contour.
+
     kernel_size = max(3, int(round(15 * scale)) | 1)
     closed = cv2.morphologyEx(smooth, cv2.MORPH_CLOSE,
                              np.ones((kernel_size, kernel_size), dtype=np.uint8))
@@ -70,7 +61,7 @@ def find_candidates(image):
                 or hull_area <= 0 or area / hull_area < MIN_DENSITY
                 or fill < MIN_CIRCLE_FILL or 2 * radius < MIN_DIAMETER_320 * scale):
             continue
-        # A clipped circle cannot provide trustworthy proportions or hole evidence.
+
         if x - radius < 2 or y - radius < 2 or x + radius >= width - 2 or y + radius >= height - 2:
             continue
         disk = np.zeros_like(raw)
@@ -78,8 +69,7 @@ def find_candidates(image):
         coverage = cv2.countNonZero(cv2.bitwise_and(raw, disk)) / cv2.countNonZero(disk)
         if not MIN_YELLOW_COVERAGE <= coverage <= MAX_YELLOW_COVERAGE:
             continue
-        # CAD/drawing ratio supplies scale-independent hole bounds. Foreshortening,
-        # blur and manufacturing differences mean this is a range, not an exact size.
+
         x0, y0 = max(0, int(x-radius-2)), max(0, int(y-radius-2))
         x1, y1 = min(width, int(x+radius+3)), min(height, int(y+radius+3))
         raw_contours, hierarchy = cv2.findContours(raw[y0:y1, x0:x1], cv2.RETR_CCOMP,
@@ -105,9 +95,8 @@ def find_candidates(image):
                                circularity=circularity, aspect=aspect, coverage=coverage))
     return sorted(candidates, key=lambda c: c['radius'], reverse=True)
 
-
 def runPipeline(image, llrobot):
-    """Only return a target contour after three consecutive consistent images."""
+
     global _previous, _streak, _sequence, _last_time
     _sequence = (_sequence % 1000000000) + 1
     now = time.monotonic()

@@ -14,7 +14,6 @@ import org.firstinspires.ftc.teamcode.hive.*;
 import org.firstinspires.ftc.teamcode.hive.wrapper.MecanumWrangler;
 import org.firstinspires.ftc.teamcode.hive.wrapper.PedroWrangler;
 
-/** The current robot's hardware, shared by the Hive OpModes and reusable API. */
 public final class HiveRobot implements AutoCloseable {
     public final DrivetrainHardware drive;
     public final DcMotorEx intake;
@@ -49,7 +48,7 @@ public final class HiveRobot implements AutoCloseable {
         } else {
             DigitalChannel beam = map.get(DigitalChannel.class, beamName);
             beam.setMode(DigitalChannel.Mode.INPUT);
-            // Optional ACTIVE-LOW beam: each newly blocked transition can credit only one pickup.
+
             pickupConfirmer = new BeamPickupConfirmer(() -> !beam.getState());
         }
     }
