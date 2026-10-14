@@ -1,5 +1,17 @@
 # Active behavior: corrected FTC12 approach, clockwise search and camera-result validation
 
+2026-10-14 Hive integration: the user authorized Hive v2 robot functionality on
+`alex-main`, using current hardware and DECODE context, plus a photo-based lens
+height estimate. New code lives under `teamcode/hive`; setup/search/Pinpoint
+OpModes use neural detector pipeline 1. Lens height starts at 24 cm, explicitly
+estimated (+/-5 cm); tilt 0 is provisional. Saved configuration supplies the
+remaining geometry. New Hive modes may approach, stop, operate motor_intake,
+and use Pinpoint; this exception does not change the legacy Auto_BALL_SEARCH
+contract below. Preserve its reference test. See docs/HIVE_INTEGRATION.md and
+third_party/hive-vision/UPSTREAM.md. Run tests/hive/Run-Tests.ps1, legacy tests,
+Python tests and the SDK12 build for changes to these modes. Never describe
+unconfirmed pickup attempts or desktop fixtures as verified physical pickups.
+
 2026-10-09 yellow finder integration: the active APK now requires the independent
 `vision/yellow_pollen.py` contract version 2. The older `pollen_pipeline.py` version
 1 is retained only as history and must not trigger approach. Preserve the existing

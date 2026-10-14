@@ -2,6 +2,19 @@
 
 FTC SDK 12.0 Android Robot Controller project with autonomous Limelight target search and yellow BIOBUZZ pollen detection.
 
+## Hive Vision integration
+
+The **Hive** Driver Station group adds **Hive Vision Setup**, **Hive Ball Search**
+and **Hive Pinpoint Collect**. These use the Hive v2 neural detector in Limelight
+pipeline **1**, with tracking, distance estimates, intake control, optional
+sensor confirmation and DECODE/Pedro field planning. The starting lens height
+is a labelled **24 cm photo estimate**; other required robot measurements are
+editable and saved through the setup mode.
+
+Start with [the Hive installation and calibration guide](docs/HIVE_INTEGRATION.md).
+It includes the verified model downloader, all included APIs and test commands.
+The original Python search below uses pipeline **0**.
+
 ## Active autonomous behavior
 
 Select **Autonomous -> Auto_BALL_SEARCH** on the Driver Station.
