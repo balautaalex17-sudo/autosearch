@@ -2,7 +2,6 @@ package org.firstinspires.ftc.teamcode.Auto;
 
 import com.qualcomm.hardware.limelightvision.LLResult;
 
-/** One consistent Limelight input, without converting degrees or percentage into pixels. */
 public final class LimelightBallFrame {
     private final BallFrameTiming timing = new BallFrameTiming();
     public static final class Frame {

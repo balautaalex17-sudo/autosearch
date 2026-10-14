@@ -15,7 +15,6 @@ import org.firstinspires.ftc.teamcode.Hardware.LimelightGPDetection;
 import org.firstinspires.ftc.teamcode.Auto.Auto_BALL_SEARCH;
 import org.firstinspires.ftc.teamcode.Auto.ReferenceAutoTest;
 
-/** Production OpMode and camera wrapper, real SDK12 JSON results, disposable camera/lifecycle/motors. */
 public final class AutoTestBehaviorTest {
     private static int checks;
     private static class Result extends LLResult {
@@ -42,7 +41,7 @@ public final class AutoTestBehaviorTest {
             super(null,"disposable-camera",InetAddress.getLoopbackAddress());
             this.frames=frames;
         }
-        // Every camera operation used by production is replaced; no network calls or polling tasks.
+
         @Override public boolean pipelineSwitch(int index){pipeline=index; return true;}
         @Override public synchronized void start(){started=true;}
         @Override public synchronized void stop(){stopped=true;}
@@ -52,9 +51,7 @@ public final class AutoTestBehaviorTest {
         double power;
         DcMotorSimple.Direction direction;
         DcMotor.ZeroPowerBehavior brake;
-        // Empirical mounting model: old REVERSE left / FORWARD right directions
-        // with +0.15 left / -0.15 right moved this robot forward, per the user.
-        // Raw shaft rotation therefore maps to wheel-forward with sign -1 on both sides.
+
         double wheelForwardSpeed() {
             return power * (direction == DcMotorSimple.Direction.REVERSE ? -1 : 1) * -1;
         }
@@ -103,7 +100,7 @@ public final class AutoTestBehaviorTest {
                         check(display.get("Right direction")==motors.get("rightfront").direction,"right direction displayed");
                         near(((Number)display.get("Left rear power")).doubleValue(),motors.get("leftrear").power,"displayed left rear command");
                         near(((Number)display.get("Right rear power")).doubleValue(),motors.get("rightrear").power,"displayed right rear command");
-                        // Recover body motion from wheel-forward speeds, including motor directions.
+
                         double lf=motors.get("leftfront").wheelForwardSpeed();
                         double rf=motors.get("rightfront").wheelForwardSpeed();
                         double lr=motors.get("leftrear").wheelForwardSpeed();
@@ -177,7 +174,7 @@ public final class AutoTestBehaviorTest {
                 "corrected directions rotate clockwise at tripled power under reported mounting");
     }
     private static void testPollenEvidence() throws Exception {
-        // Old generic valid color results must now trigger search, never forward.
+
         List<LLResult> rejected = new ArrayList<>();
         rejected.add(new Result(true,0,0,0,0) {
             @Override public double[] getPythonOutput(){return new double[32];}

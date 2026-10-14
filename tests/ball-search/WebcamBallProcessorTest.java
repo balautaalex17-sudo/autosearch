@@ -3,7 +3,6 @@ import org.firstinspires.ftc.teamcode.Auto.BallSearchController;
 import org.firstinspires.ftc.teamcode.Auto.BallSearchController.Target;
 import java.util.*;
 
-/** Tests the real pixel adapter against FTC SDK JARs. Native Android segmentation is not run. */
 public class WebcamBallProcessorTest {
     static int checks;
     static void check(boolean value, String message) {
@@ -37,7 +36,7 @@ public class WebcamBallProcessorTest {
             check(target(b[0],b[1],b[2],b[3])==null,"invalid raw circle rejected");
         check(WebcamBallProcessor.targetFromCircle(160,120,12,900,0,240)==null,"zero width rejected");
         check(WebcamBallProcessor.targetFromCircle(160,120,12,900,320,0)==null,"zero height rejected");
-        // The detector retains these circles, just as the original sample does.
+
         for (double[] p : new double[][]{{50,120},{270,120},{160,40},{160,200}}) {
             Target t=target(p[0],p[1],15,450);
             check(t!=null,"ROI edge circle retained in detector results");

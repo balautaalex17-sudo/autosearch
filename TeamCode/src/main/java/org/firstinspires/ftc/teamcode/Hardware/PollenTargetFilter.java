@@ -1,6 +1,5 @@
 package org.firstinspires.ftc.teamcode.Hardware;
 
-/** Accepts confirmed balls from vision/yellow_pollen.py, contract version 2. */
 public final class PollenTargetFilter {
     public static final int CONTRACT_VERSION = 2;
     private PollenTargetFilter() { }

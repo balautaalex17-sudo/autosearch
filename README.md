@@ -50,6 +50,8 @@ Python tests require NumPy and OpenCV. Java/reference tests currently depend on 
 - `tests/ball-search/`: local behavior and image-processing tests.
 - `FtcRobotController/`, `gradle/`, Gradle scripts: Android application and build tooling.
 
-Older webcam/LB assistance classes remain as historical source. [`BALL_SEARCH_SETUP.md`](BALL_SEARCH_SETUP.md) and [`BALL_SEARCH_REVIEW.md`](BALL_SEARCH_REVIEW.md) describe that older prototype, not the active autonomous flow. Project maintenance rules are in [`AGENTS.md`](AGENTS.md).
+Older webcam/LB assistance classes remain as historical source. [`BALL_SEARCH_SETUP.md`](BALL_SEARCH_SETUP.md) and [`BALL_SEARCH_REVIEW.md`](BALL_SEARCH_REVIEW.md) describe that older prototype, not the active autonomous flow.
+
+Source copyright notices are retained in [SOURCE_NOTICES.txt](doc/legal/SOURCE_NOTICES.txt).
 
 Build output, APKs, caches and local settings are excluded from Git. The supplied FTC debug keystore is retained because the Android build uses it; do not use it as a production signing key.

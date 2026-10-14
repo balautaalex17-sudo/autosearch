@@ -3,10 +3,6 @@ import org.firstinspires.ftc.teamcode.Auto.BallSearchController;
 import org.firstinspires.ftc.teamcode.Auto.BallFrameTiming;
 import org.firstinspires.ftc.teamcode.Auto.BallSearchController.*;
 
-/** Synthetic pixel feedback fixtures, not a physical stopping-distance model.
- * Assumptions: 4 px/degree, 240 deg/s at full turn, area growth 2400 px/s at full forward.
- * Pinpoint relocation speed is assumed 50 in/s at full forward. No real ball diameter is used.
- */
 public class ClosedLoopReview {
     static final double DT=.01, STOP_AREA=2400;
     static int scenarios;
