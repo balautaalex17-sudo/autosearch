@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
 
+/** One SDK12 reading supplies detections, frame identity and freshness together. */
 public final class LimelightDetectionSource implements BallTracker.DetectionSource {
     private final Supplier<LLResult> reader;
     private LLResult result;
@@ -20,7 +21,10 @@ public final class LimelightDetectionSource implements BallTracker.DetectionSour
     private String status = "No camera reading";
     private static final String[] LABELS = {"yellow_pollen", "red_nectar", "blue_nectar"};
 
-    public LimelightDetectionSource(Limelight3A camera) { this(() -> camera == null ? null : camera.getLatestResult()); }
+    // SDK12 supplies an empty LLResult before receiving data; it is not a pipeline error.
+    public LimelightDetectionSource(Limelight3A camera) {
+        this(() -> camera == null || !camera.isConnected() ? null : camera.getLatestResult());
+    }
     public LimelightDetectionSource(Supplier<LLResult> reader) { this.reader = reader; }
 
     @Override public void refresh() {
@@ -34,7 +38,7 @@ public final class LimelightDetectionSource implements BallTracker.DetectionSour
             double pipeline = number(raw, "pID");
             double timestamp = number(raw, "ts");
             double valid = number(raw, "v");
-
+            // SDK12's getter reads "pipelineType"; Limelight also emits documented "pTYPE".
             Object typeValue = raw.has("pTYPE") ? raw.opt("pTYPE") : raw.opt("pipelineType");
             String type = typeValue instanceof String ? (String) typeValue : null;
             long age = result.getStaleness();

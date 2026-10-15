@@ -1,3 +1,9 @@
+/*
+ * RobotPose - drivetrain-neutral field pose, inches + radians (heading CCW+
+ * from the +X "red wall" axis). The Pedro variant maps to and from
+ * com.pedropathing.geometry.Pose; the mecanum variant takes the same shape
+ * from a plug-in PoseRouter.
+ */
 package org.firstinspires.ftc.teamcode.hive.wrapper;
 
 public final class RobotPose {

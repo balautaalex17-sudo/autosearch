@@ -1,35 +1,45 @@
 package org.firstinspires.ftc.teamcode.hive.robot;
 
-import android.content.SharedPreferences;
 import org.firstinspires.ftc.teamcode.hive.HiveConfig;
 
+/** This robot's calibration. Edit here, rebuild the APK and install it on the Control Hub. */
 public final class RobotCalibration {
-    public double cameraHeightCm = 24.0;
-    public boolean heightMeasured;
-    public double cameraPitchDeg = 0.0;
-    public double ballCenterCm = Double.NaN;
-    public double pickupDistanceCm = Double.NaN;
+    public static final double DEFAULT_CAMERA_HEIGHT_CM = 27.5;
+
+    // Measurements are centimetres and degrees unless a field says otherwise.
+    // Temporary Hive v2 defaults requested by the owner while measurements are unknown.
+    // These three estimates are NOT physical calibration. Replace them after measuring.
+    public double cameraHeightCm = DEFAULT_CAMERA_HEIGHT_CM;
+    public boolean heightMeasured = true;
+    public double cameraPitchDeg = 25.0; // ESTIMATE: down from horizontal.
+    public double ballCenterCm = 7.62; // ESTIMATE: upstream 3 inches, floor to ball centre.
+    public double pickupDistanceCm = 40.64; // ESTIMATE: upstream 16 inches, horizontal lens to ball.
+    public boolean geometryEstimated = true; // Set false only after measuring all three above.
+    public boolean driveVerified = true; // Owner physically checked both directions, 2026-10-15.
+
+    // Additional measurements for Hive Pinpoint Collect only.
     public double cameraForwardCm = Double.NaN;
     public double cameraLeftCm = Double.NaN;
-    public boolean driveVerified;
     public boolean pinpointVerified;
     public double startXIn = Double.NaN, startYIn = Double.NaN, startHeadingDeg = Double.NaN;
     public String beamName = "";
 
     public String driveProblem() {
-        if (!driveVerified) return "Verify wheel directions; set driveVerified in calibration";
-        if (!Double.isFinite(cameraHeightCm) || cameraHeightCm <= 0) return "Measure camera height";
+        if (!driveVerified) return "RobotCalibration.java: verify wheel directions and set driveVerified";
+        if (!Double.isFinite(cameraHeightCm) || cameraHeightCm <= 0) return "RobotCalibration.java: measure cameraHeightCm";
         if (!Double.isFinite(cameraPitchDeg) || Math.abs(cameraPitchDeg) >= 85)
-            return "Set camera tilt (-85..85 degrees; down positive)";
+            return "RobotCalibration.java: set measured cameraPitchDeg (-85..85, down positive)";
         if (!Double.isFinite(ballCenterCm) || ballCenterCm <= 0 || ballCenterCm >= cameraHeightCm)
-            return "Measure target ball centre height below the camera";
-        if (!Double.isFinite(pickupDistanceCm) || pickupDistanceCm <= 0) return "Measure camera-to-ball pickup distance";
+            return "RobotCalibration.java: set measured ballCenterCm below lens height";
+        if (!Double.isFinite(pickupDistanceCm) || pickupDistanceCm <= 0)
+            return "RobotCalibration.java: set measured pickupDistanceCm";
         return null;
     }
 
     public String fieldProblem() {
         String problem = driveProblem();
         if (problem != null) return problem;
+        if (geometryEstimated) return "Measure tilt, ball centre and pickup distance before Pinpoint navigation";
         if (!pinpointVerified) return "Verify DECODE Pinpoint offsets, directions and follower tuning";
         if (!Double.isFinite(cameraForwardCm) || !Double.isFinite(cameraLeftCm)) return "Measure camera offsets";
         if (!Double.isFinite(startXIn) || !Double.isFinite(startYIn)
@@ -49,47 +59,4 @@ public final class RobotCalibration {
         HiveConfig.COAST_MAX_DIST = HiveConfig.STOP_DIST + 4;
     }
 
-    public static RobotCalibration load(SharedPreferences preferences) {
-        RobotCalibration c = new RobotCalibration();
-        c.cameraHeightCm = read(preferences, "cameraHeightCm", 24.0);
-        c.cameraPitchDeg = read(preferences, "cameraPitchDeg", 0.0);
-        c.heightMeasured = preferences.getBoolean("heightMeasured", false);
-        c.ballCenterCm = read(preferences, "ballCenterCm");
-        c.pickupDistanceCm = read(preferences, "pickupDistanceCm");
-        c.cameraForwardCm = read(preferences, "cameraForwardCm");
-        c.cameraLeftCm = read(preferences, "cameraLeftCm");
-        c.startXIn = read(preferences, "startXIn");
-        c.startYIn = read(preferences, "startYIn");
-        c.startHeadingDeg = read(preferences, "startHeadingDeg");
-        c.driveVerified = preferences.getBoolean("driveVerified", false);
-        c.pinpointVerified = preferences.getBoolean("pinpointVerified", false);
-        c.beamName = preferences.getString("beamName", "");
-        return c;
-    }
-
-    private static double read(SharedPreferences p, String key) {
-        return read(p, key, Double.NaN);
-    }
-
-    private static double read(SharedPreferences p, String key, double fallback) {
-        try { return Double.parseDouble(p.getString(key, Double.toString(fallback))); }
-        catch (NumberFormatException malformed) { return Double.NaN; }
-    }
-
-    public boolean save(SharedPreferences preferences) {
-        return preferences.edit()
-                .putString("cameraHeightCm", Double.toString(cameraHeightCm))
-                .putString("cameraPitchDeg", Double.toString(cameraPitchDeg))
-                .putString("ballCenterCm", Double.toString(ballCenterCm))
-                .putString("pickupDistanceCm", Double.toString(pickupDistanceCm))
-                .putString("cameraForwardCm", Double.toString(cameraForwardCm))
-                .putString("cameraLeftCm", Double.toString(cameraLeftCm))
-                .putString("startXIn", Double.toString(startXIn))
-                .putString("startYIn", Double.toString(startYIn))
-                .putString("startHeadingDeg", Double.toString(startHeadingDeg))
-                .putBoolean("driveVerified", driveVerified)
-                .putBoolean("heightMeasured", heightMeasured)
-                .putBoolean("pinpointVerified", pinpointVerified)
-                .putString("beamName", beamName).commit();
-    }
 }

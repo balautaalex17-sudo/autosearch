@@ -19,6 +19,8 @@ public class Auto_BALL_SEARCH extends LinearOpMode {
 
         while (opModeIsActive()) {
 
+            // yellow_pollen.py confirms the ball; Limelight measures its angle.
+            // Use the same camera reading for the decision, steering and telemetry.
             LLResult result = gamePieceDetection.getResult();
             if (LimelightGPDetection.hasTarget(result)) {
 
@@ -43,6 +45,7 @@ public class Auto_BALL_SEARCH extends LinearOpMode {
 
             } else {
 
+                // Tank-style rotation in place, with three times the previous 0.15 power.
                 double searchTurn = 0.45;
                 drivetrain.leftfront.setPower(searchTurn);
                 drivetrain.rightfront.setPower(-searchTurn);
@@ -77,3 +80,4 @@ public class Auto_BALL_SEARCH extends LinearOpMode {
         gamePieceDetection.stop();
     }
 }
+

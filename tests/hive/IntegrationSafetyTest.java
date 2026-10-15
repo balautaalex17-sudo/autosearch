@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.hive.tests;
 
 import com.qualcomm.hardware.limelightvision.LLResult;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -10,6 +11,7 @@ import org.firstinspires.ftc.teamcode.hive.wrapper.*;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
 
+/** Actual robot defaults + real FTC12 result parsing; no network or physical devices. */
 public final class IntegrationSafetyTest {
     static int checks;
     static void check(boolean ok, String message) {
@@ -21,6 +23,18 @@ public final class IntegrationSafetyTest {
         Result(JSONObject json) { super(json); }
         @Override public long getStaleness() { return age; }
     }
+    static class ConnectivityCamera extends Limelight3A {
+        boolean connected;
+        int reads;
+        LLResult latest;
+        ConnectivityCamera() { super(null, "disposable-camera", java.net.InetAddress.getLoopbackAddress()); }
+        @Override public boolean isConnected() { return connected; }
+        @Override public LLResult getLatestResult() {
+            if (!connected) throw new AssertionError("Disconnected SDK placeholder must not be parsed");
+            reads++;
+            return latest;
+        }
+    }
     static JSONObject frame(double timestamp, boolean ball) throws Exception {
         JSONObject raw = new JSONObject().put("pID", 1).put("pTYPE", "pipe_neuralDetector")
                 .put("ts", timestamp).put("v", ball ? 1 : 0).put("Detector", new JSONArray());
@@ -29,7 +43,7 @@ public final class IntegrationSafetyTest {
         return raw;
     }
     static void geometry() {
-        HiveConfig.CAM_H=24/2.54; HiveConfig.CAM_PITCH_DEG=0; HiveConfig.BALL_H=3.5/2.54;
+        HiveConfig.CAM_H=27.5/2.54; HiveConfig.CAM_PITCH_DEG=0; HiveConfig.BALL_H=3.5/2.54;
         HiveConfig.STOP_DIST=20/2.54; HiveConfig.COAST_MAX_DIST=30/2.54;
         HiveConfig.CAM_X_OFFSET=0; HiveConfig.CAM_Y_OFFSET=0;
     }
@@ -42,23 +56,39 @@ public final class IntegrationSafetyTest {
         followerProtection();
         pickupSensorEdges();
         wrapperConfirmedRun();
-        calibrationPersistence();
+        calibrationFromCode();
+        cameraConnectivity();
         System.out.println("IntegrationSafetyTest: " + checks + " checks passed (no robot access)");
     }
     static void defaultsAndCalibration() {
         RobotCalibration c = new RobotCalibration();
-        check(c.cameraHeightCm==24 && !c.heightMeasured, "height estimate must stay labelled");
-        check(c.driveProblem()!=null && c.fieldProblem()!=null, "missing robot calibration is visible");
-        c.driveVerified=true; c.ballCenterCm=3.5; c.pickupDistanceCm=20;
+        check(c.cameraHeightCm==27.5 && c.heightMeasured, "user-measured lens height is the default");
+        check(Math.abs(HiveConfig.CAM_H-27.5/2.54)<1e-9, "Hive starts with measured lens height in inches");
+        check(c.driveVerified,"owner's physical wheel check is recorded in code");
+        check(c.geometryEstimated && c.cameraPitchDeg==25 && c.ballCenterCm==7.62 && c.pickupDistanceCm==40.64,
+                "owner-requested upstream estimates are explicit and not labelled measured");
+        check(c.driveProblem()==null && c.fieldProblem()!=null, "temporary geometry enables direct chase but not field navigation");
+        c.cameraPitchDeg=Double.NaN;
+        check(c.driveProblem().contains("cameraPitchDeg"),"missing tilt points to the editable code field");
+        c.cameraPitchDeg=0;
+        c.ballCenterCm=Double.NaN;
+        check(c.driveProblem().contains("ballCenterCm"),"missing ball height points to the editable code field");
+        c.ballCenterCm=3.5;
+        c.pickupDistanceCm=Double.NaN;
+        check(c.driveProblem().contains("pickupDistanceCm"),"missing pickup distance points to the editable code field");
+        c.pickupDistanceCm=20;
         check(c.driveProblem()==null, "level camera geometry is allowed");
         c.apply();
-        check(Math.abs(HiveConfig.CAM_H-24/2.54)<1e-9, "cm converted to inches once");
-        check(HiveConfig.MAX_FWD<=.15 && HiveConfig.MAX_WHEEL_POWER<=.3, "slow first-test defaults");
+        check(Math.abs(HiveConfig.CAM_H-27.5/2.54)<1e-9, "cm converted to inches once");
+        check(HiveConfig.MAX_FWD==.25 && HiveConfig.SEARCH_TURN==.45 && HiveConfig.MAX_WHEEL_POWER==.45,
+                "normal current-robot autonomous power with bounded wheel commands");
         check(HiveConfig.CONFIRM_FRAMES==3 && HiveConfig.MIN_CONF==.85, "production detection defaults");
         check(HiveConfig.LIMELIGHT_PIPELINE==1, "Hive uses separate camera pipeline");
         check(c.fieldProblem()!=null, "field navigation needs Pinpoint calibration");
         c.pinpointVerified=true; c.cameraForwardCm=0; c.cameraLeftCm=0;
         c.startXIn=24; c.startYIn=24; c.startHeadingDeg=0;
+        check(c.fieldProblem()!=null,"estimated geometry cannot enable Pinpoint even with other fields filled");
+        c.geometryEstimated=false;
         check(c.fieldProblem()==null, "complete field configuration accepted");
         c.startXIn=Double.NaN;
         check(c.fieldProblem()!=null, "NaN pose rejected");
@@ -139,24 +169,33 @@ public final class IntegrationSafetyTest {
         r.see(5,-20);check(r.lf.power>r.rf.power && r.rf.power>0, "positive tx curves right while advancing");
         check(Math.max(r.lf.power,r.rf.power)<=HiveConfig.MAX_WHEEL_POWER, "wheel power cap");
         r.source.staleness=201;r.controller.update();check(r.stopped() && r.controller.isDone(), "camera fault stops chassis and intake");
+        check(r.controller.getStopReason().equals("Camera fault"), "camera stop is distinguished from normal completion");
+        r.controller.abort();
+        check(r.controller.getStopReason().equals("Camera fault") && r.stopped(), "cleanup preserves the stop cause");
         r.source.staleness=0;r.controller.start();r.confirm(0,-40);
+        check(r.controller.getStopReason().equals("Running"), "new run clears the previous stop cause");
         r.source.feed(Collections.emptyList());r.controller.update();
         check(r.controller.getState()==BallChaseController.State.COASTING && r.lf.power>0, "brief real loss near intake coasts");
         r.source.staleness=201;r.controller.update();
         check(r.stopped() && r.controller.getPickups()==0, "camera failure during coast is not pickup evidence");
         long dwell=HiveConfig.PICKUP_DWELL_MS; HiveConfig.PICKUP_DWELL_MS=5;
         try {
-            Rig pickup=new Rig();pickup.confirm(0,-50);Thread.sleep(8);pickup.see(0,-50);
+            Rig pickup=new Rig();pickup.confirm(0,-55);Thread.sleep(8);pickup.see(0,-55);
             check(pickup.controller.isDone() && pickup.controller.getPickups()==1, "bounded pickup dwell completes");
             check(pickup.controller.getConfirmedPickups()==0 && pickup.stopped(), "no sensor means unconfirmed attempt; final output zero");
-            Rig confirmed=new Rig();confirmed.controller.setPickupConfirmer(() -> true);confirmed.confirm(0,-50);
-            Thread.sleep(8);confirmed.see(0,-50);
+            check(pickup.controller.getStopReason().equals("Pickup attempt goal reached"), "pickup stop is labelled as an attempt");
+            Rig confirmed=new Rig();confirmed.controller.setPickupConfirmer(() -> true);confirmed.confirm(0,-55);
+            Thread.sleep(8);confirmed.see(0,-55);
             check(confirmed.controller.getConfirmedPickups()==1, "sensor confirms pickup separately");
         } finally {HiveConfig.PICKUP_DWELL_MS=dwell;}
         double budget=HiveConfig.HUNT_BUDGET_SEC;HiveConfig.HUNT_BUDGET_SEC=.005;
-        try {Rig timeout=new Rig();Thread.sleep(8);timeout.see(0,-20);check(timeout.stopped()&&timeout.controller.isDone(),"whole-run time budget");}
+        try {Rig timeout=new Rig();Thread.sleep(8);timeout.see(0,-20);check(timeout.stopped()&&timeout.controller.isDone(),"whole-run time budget");
+            check(timeout.controller.getStopReason().equals("Hunt time limit reached"), "time limit has a distinct reason");}
         finally {HiveConfig.HUNT_BUDGET_SEC=budget;}
-        HiveConfig.STOP_DIST=Double.NaN;Rig bad=new Rig();bad.see(0,-20);check(bad.stopped()&&bad.controller.isDone(),"invalid calibration stops driving");geometry();
+        HiveConfig.STOP_DIST=Double.NaN;Rig bad=new Rig();bad.see(0,-20);check(bad.stopped()&&bad.controller.isDone(),"invalid calibration stops driving");
+        check(bad.controller.getStopReason().equals("Invalid camera / pickup geometry"), "geometry fault has a distinct reason");geometry();
+        Rig manual=new Rig();manual.controller.abort();
+        check(manual.stopped() && manual.controller.getStopReason().equals("Stopped by caller"), "manual abort is labelled and stops all motors");
     }
     static class Drive extends MecanumWrangler {
         Drive(Rig r){super(r.tracker,r.lf,r.rf,r.lb,r.rb,r.intake);}
@@ -203,7 +242,7 @@ public final class IntegrationSafetyTest {
     static void wrapperConfirmedRun() throws Exception {
         Rig r=new Rig();Drive w=new Drive(r);
         w.yellows().grabUpTo(1).within(2);w.start();
-        BallTracker.RawDet ball=new BallTracker.RawDet(0,0,-50,.95,2);
+        BallTracker.RawDet ball=new BallTracker.RawDet(0,0,-55,.95,2);
         r.source.feed(Collections.singletonList(ball));w.update();
         check(r.stopped() && w.getPickups()==0,"wrapper selects without bypassing frame gate");
         for(int i=0;i<2;i++) {r.source.feed(Collections.singletonList(ball));w.update();check(r.stopped(),"wrapper holds before confirmation");}
@@ -215,25 +254,51 @@ public final class IntegrationSafetyTest {
             check(w.isDone()&&r.stopped(),"completed wrapper stops outputs");
         } finally {HiveConfig.PICKUP_DWELL_MS=dwell;w.abort();}
     }
-    static void calibrationPersistence() {
-        java.util.Map<String,Object> data=new java.util.HashMap<>();
-        android.content.SharedPreferences.Editor editor=(android.content.SharedPreferences.Editor) java.lang.reflect.Proxy.newProxyInstance(
-                IntegrationSafetyTest.class.getClassLoader(),new Class<?>[]{android.content.SharedPreferences.Editor.class},(p,m,a)->{
-                    if(m.getName().startsWith("put")){data.put((String)a[0],a[1]);return p;}
-                    if(m.getName().equals("commit")) return true;
-                    return null;
-                });
-        android.content.SharedPreferences preferences=(android.content.SharedPreferences) java.lang.reflect.Proxy.newProxyInstance(
-                IntegrationSafetyTest.class.getClassLoader(),new Class<?>[]{android.content.SharedPreferences.class},(p,m,a)->{
-                    if(m.getName().equals("edit")) return editor;
-                    if(m.getName().equals("getString")||m.getName().equals("getBoolean")) return data.getOrDefault((String)a[0],a[1]);
-                    return null;
-                });
-        RobotCalibration c=RobotCalibration.load(preferences);
-        check(c.cameraHeightCm==24 && c.cameraPitchDeg==0 && !c.heightMeasured,"missing preferences retain labelled photo defaults");
-        c.cameraHeightCm=26.1;c.heightMeasured=true;c.ballCenterCm=3.5;c.pickupDistanceCm=25;c.driveVerified=true;
-        c.save(preferences);RobotCalibration loaded=RobotCalibration.load(preferences);
-        check(loaded.cameraHeightCm==26.1 && loaded.heightMeasured && loaded.driveProblem()==null,"measured override persists");
-        data.put("cameraHeightCm","bad");check(Double.isNaN(RobotCalibration.load(preferences).cameraHeightCm),"corrupt stored number cannot drive");
+    static void calibrationFromCode() {
+        RobotCalibration c=new RobotCalibration();
+        c.apply();
+        check(HiveConfig.driveGeometryValid() && c.geometryEstimated,"requested temporary code geometry enables direct camera chase");
+        // Disposable fixture measurements only, not values for the physical robot.
+        c.cameraHeightCm=31.2; c.cameraPitchDeg=12; c.ballCenterCm=4.5; c.pickupDistanceCm=23;
+        c.cameraForwardCm=8; c.cameraLeftCm=-2;
+        c.apply();
+        check(c.driveProblem()==null && HiveConfig.driveGeometryValid(),"complete code calibration reaches the runtime guard");
+        check(Math.abs(HiveConfig.CAM_H-31.2/2.54)<1e-9 && HiveConfig.CAM_PITCH_DEG==12,
+                "code lens geometry replaces runtime values");
+        check(Math.abs(HiveConfig.BALL_H-4.5/2.54)<1e-9 && Math.abs(HiveConfig.STOP_DIST-23/2.54)<1e-9,
+                "code ball and pickup measurements are converted to inches");
+        check(Math.abs(HiveConfig.CAM_X_OFFSET-8/2.54)<1e-9 && Math.abs(HiveConfig.CAM_Y_OFFSET+2/2.54)<1e-9,
+                "optional field offsets keep their signs and units");
+        c.driveVerified=false;
+        check(c.driveProblem().contains("driveVerified"),"a code wheel-check reversal is respected");
+        c.driveVerified=true; c.cameraPitchDeg=85;
+        check(c.driveProblem()!=null,"invalid camera tilt remains blocked");
+        c.cameraPitchDeg=12; c.ballCenterCm=c.cameraHeightCm;
+        check(c.driveProblem()!=null,"ball centre at lens height remains blocked");
+        c.ballCenterCm=4.5; c.pickupDistanceCm=0;
+        check(c.driveProblem()!=null,"zero pickup distance remains blocked");
+        RobotCalibration nextRun=new RobotCalibration();
+        check(nextRun.cameraHeightCm==27.5 && nextRun.driveVerified && nextRun.geometryEstimated
+                && nextRun.cameraPitchDeg==25 && nextRun.ballCenterCm==7.62 && nextRun.pickupDistanceCm==40.64,
+                "new runs use the code template without inheriting previous runtime edits");
+        geometry();
+    }
+    static void cameraConnectivity() throws Exception {
+        LimelightDetectionSource missing=new LimelightDetectionSource((Limelight3A)null);
+        missing.refresh();
+        check(!missing.healthy() && missing.getStatus().equals("No camera reading"),"missing camera has a clear status");
+        ConnectivityCamera camera=new ConnectivityCamera();
+        camera.latest=new Result(frame(1,true));
+        LimelightDetectionSource source=new LimelightDetectionSource(camera);
+        source.refresh();
+        check(!source.healthy() && camera.reads==0 && source.getStatus().equals("No camera reading"),
+                "disconnected camera is not mislabelled as wrong pipeline");
+        camera.connected=true; source.refresh();
+        check(source.healthy() && source.latest().size()==1 && camera.reads==1,"reconnected camera supplies fresh detections");
+        camera.connected=false; source.refresh();
+        check(!source.healthy() && source.latest().isEmpty(),"disconnect clears old detections");
+        camera.connected=true; camera.latest=new Result(frame(2,true).put("pID",0)); source.refresh();
+        check(!source.healthy() && source.getStatus().equals("Wrong or missing pipeline"),
+                "a connected camera on a wrong pipeline still reports the real configuration fault");
     }
 }

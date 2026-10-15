@@ -7,12 +7,7 @@ $reference=Join-Path $ReferenceMain 'java\org\firstinspires\ftc\teamcode'
 $current=Join-Path $taskRoot 'TeamCode\src\main\java\org\firstinspires\ftc\teamcode'
 function Code([string]$path) {
     $text=Get-Content -Raw -LiteralPath $path
-    $pattern='(?s)"(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*''|/\*.*?\*/|//[^\r\n]*'
-    $text=[regex]::Replace($text,$pattern,[System.Text.RegularExpressions.MatchEvaluator]{
-        param($match)
-        if($match.Value.StartsWith('//') -or $match.Value.StartsWith('/*')) { return '' }
-        return $match.Value
-    })
+    $text=[regex]::Replace($text,'(?m)//[^\r\n]*','')
     return [regex]::Replace($text,'\s+','')
 }
 $originalAuto=Code (Join-Path $reference 'Auto\AutoTest.java')
@@ -33,7 +28,8 @@ $newTarget='publicbooleanhasTarget(){returnhasTarget(getResult());}publicstaticb
 $expectedCamera=$expectedCamera.Replace($oldTarget,$newTarget).Replace('if(result!=null&&result.isValid()){','if(hasTarget(result)){')
 if((Code (Join-Path $current 'Hardware\LimelightGPDetection.java')) -cne $expectedCamera){throw 'Limelight differs beyond the requested usable-result checks; pipeline/start/stop must remain unchanged.'}
 $originalDrive=Code (Join-Path $reference 'Hardware\DrivetrainHardware.java')
-
+# The user observed SEARCHING RIGHT (+0.15/-0.15) moving straight forward.
+# This explicit calibration supersedes reference right-side directions for this robot.
 $expectedDrive=$originalDrive.Replace('rightfront.setDirection(DcMotorSimple.Direction.FORWARD);','rightfront.setDirection(DcMotorSimple.Direction.REVERSE);').Replace('rightback.setDirection(DcMotorSimple.Direction.FORWARD);','rightback.setDirection(DcMotorSimple.Direction.REVERSE);')
 $activeDrive=Code (Join-Path $current 'Hardware\DrivetrainHardware.java')
 if(-not $activeDrive.StartsWith($expectedDrive.Substring(0,$expectedDrive.Length-1),[StringComparison]::Ordinal)){throw 'Drivetrain differs beyond the explicit right-motor direction correction.'}

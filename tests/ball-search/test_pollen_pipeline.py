@@ -1,3 +1,4 @@
+"""Synthetic pixel regression tests; these do not establish real camera accuracy."""
 import importlib.util
 from pathlib import Path
 import unittest
@@ -6,11 +7,13 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 
+
 def load_pipeline():
     spec = importlib.util.spec_from_file_location('pollen', ROOT / 'vision/pollen_pipeline.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
 
 def scene(radius=30, center=(160, 120), color=(0, 220, 220), holes=True):
     image = np.zeros((240, 320, 3), dtype=np.uint8)
@@ -21,6 +24,7 @@ def scene(radius=30, center=(160, 120), color=(0, 220, 220), holes=True):
             cv2.circle(image, point, max(2, round(radius*0.4/2.8)), (0, 0, 0), -1)
     return image
 
+
 class PollenTest(unittest.TestCase):
     def setUp(self):
         self.p = load_pipeline()
@@ -28,7 +32,7 @@ class PollenTest(unittest.TestCase):
     def test_perforated_yellow_candidate_and_confirmation(self):
         for radius in (20, 30, 50, 70):
             self.p = load_pipeline()
-
+            # Control elapsed time so test scheduling cannot decide confirmation.
             self.p.time = type('Clock', (), {'monotonic': staticmethod(lambda: 1.0)})
             for expected in (0, 0, 1, 1):
                 contour, _, packet = self.p.runPipeline(scene(radius), [])
@@ -68,5 +72,6 @@ class PollenTest(unittest.TestCase):
         packets = [self.p.runPipeline(scene(), [])[2] for _ in range(3)]
         self.assertEqual([p[3] for p in packets], [1,2,3])
         self.assertAlmostEqual(self.p.POLLEN_DIAMETER_MM, 71.12)
+
 
 if __name__ == '__main__': unittest.main(verbosity=2)

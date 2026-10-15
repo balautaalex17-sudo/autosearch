@@ -21,6 +21,7 @@ public class LimelightGPDetection {
         return hasTarget(getResult());
     }
 
+    // A valid flag alone does not guarantee a recent result from our pipeline.
     public static boolean hasTarget(LLResult result) {
         if (result == null) {
             return false;

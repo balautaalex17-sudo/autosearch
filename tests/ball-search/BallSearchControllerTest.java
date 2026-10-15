@@ -2,6 +2,7 @@ import org.firstinspires.ftc.teamcode.Auto.BallSearchController;
 import org.firstinspires.ftc.teamcode.Auto.BallSearchController.*;
 import java.util.*;
 
+/** Disposable pixel measurements. Fixture stop areas are not robot calibration values. */
 public class BallSearchControllerTest {
     static int checks;
     static final Pose ORIGIN = new Pose(0, 0, 0);

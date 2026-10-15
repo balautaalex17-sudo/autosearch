@@ -7,6 +7,7 @@ import org.firstinspires.ftc.teamcode.Auto.LimelightBallSearchController.Command
 import org.firstinspires.ftc.teamcode.Auto.LimelightBallSearchController.Settings;
 import org.firstinspires.ftc.teamcode.Auto.LimelightBallSearchController.State;
 
+/** Real FTC12 LLResult parsing with disposable JSON and deterministic control time. No robot access. */
 public final class LimelightBallSearchTest {
     private static int checks;
     private static class Result extends LLResult {
@@ -28,7 +29,7 @@ public final class LimelightBallSearchTest {
         data.put("pID", pipeline); data.put("cl", 5); data.put("tl", 10);
         org.json.JSONArray colors = new org.json.JSONArray();
         for (int i=0; i<candidates; i++) colors.put(new JSONObject());
-        data.put("Retro", colors);
+        data.put("Retro", colors); // FTC12 parses ColorResult from the Limelight Retro array.
         return new Result(data.toString());
     }
     private static void testFrames() throws Exception {
@@ -132,7 +133,7 @@ public final class LimelightBallSearchTest {
         zero(new LimelightBallSearchController(measured()).update(0,target(Double.NaN,1)), "invalid angle stops");
         Settings badSettings = measured(); badSettings.maxForwardPower = Double.NaN;
         zero(new LimelightBallSearchController(badSettings).update(0,target(0,1)), "invalid power stops");
-
+        // Synthetic closed loop: fixture gains are not physical measurements.
         c = new LimelightBallSearchController(measured());
         double area = .4; int steps = 0;
         for (;steps<2800 && c.getState()!=State.ARRIVED;steps++) {

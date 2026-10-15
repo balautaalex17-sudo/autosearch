@@ -4,8 +4,28 @@ The active AutoSearch now requires `yellow_pollen.py` contract version 2.
 This older script emits version 1, which the current APK rejects.
 Use [YELLOW_POLLEN.md](YELLOW_POLLEN.md) for installation and current movement integration.
 
-This document records the older detector's dimensions and filter settings.
-For current APK and camera installation, use [YELLOW_POLLEN.md](YELLOW_POLLEN.md).
+# AutoSearch: yellow BIOBUZZ pollen
+
+This changes the active `Auto_BALL_SEARCH` Limelight path. It does not activate the
+historical `WebcamBallProcessor` or require a second webcam.
+
+## Install both parts
+
+1. Back up/export the camera's existing pipeline 0 in its web interface.
+2. Set pipeline 0 to Python/SnapScript and load `pollen_pipeline.py`. Save it.
+   Use a normal, unrotated, undistorted-color BGR input at 320x240 initially;
+   turn off any additional color thresholding or geometric transformations.
+3. Install the built `TeamCode/build/outputs/apk/debug/TeamCode-debug.apk` using
+   your normal FTC Robot Controller installation process.
+4. With wheels raised, run Autonomous -> Auto_BALL_SEARCH. A confirmed candidate
+   shows `Pollen evidence: true` and `Target: FOUND`. A generic Color pipeline
+   result, absent script or unconfirmed candidate cannot trigger forward motion.
+   They produce `SEARCHING RIGHT`, at the existing left +0.45 / right -0.45 power.
+
+The APK alone does NOT install this script on Limelight. No camera upload or APK
+installation was performed during the local build. The script uses Limelight's
+documented `runPipeline(image, llrobot)` return contract. Verify on your camera's
+installed firmware that PythonOut and the selected contour arrive together.
 
 ## What is official and what is tuning
 

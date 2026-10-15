@@ -1,3 +1,4 @@
+"""Disposable synthetic images. No camera, robot, downloads or network calls."""
 import importlib.util
 import math
 from pathlib import Path
@@ -11,6 +12,7 @@ SPEC = importlib.util.spec_from_file_location('yellow_pollen', ROOT/'vision/yell
 p = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(p)
 
+
 def ball(image, center=(160, 120), radius=30, color=(0, 220, 220), angle=0,
          hole_color=(10, 10, 10), holes=3):
     cv2.circle(image, center, radius, color, -1)
@@ -21,8 +23,10 @@ def ball(image, center=(160, 120), radius=30, color=(0, 220, 220), angle=0,
         cv2.circle(image, (x, y), max(2, round(radius*0.4/2.8)), hole_color, -1)
     return image
 
+
 def scene(**kwargs):
     return ball(np.full((240, 320, 3), 22, np.uint8), **kwargs)
+
 
 class YellowPollenTest(unittest.TestCase):
     def confirmed(self, image):
@@ -180,6 +184,7 @@ class YellowPollenTest(unittest.TestCase):
         sequences = [detector.process(image, 1+i/30)[2][3] for i in range(4)]
         np.testing.assert_array_equal(image, original)
         self.assertEqual(sequences, [1, 2, 3, 4])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

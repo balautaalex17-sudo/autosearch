@@ -1,9 +1,14 @@
+// BallMath.java - pure math mirror of math_core.py (inches / degrees).
+// No external dependencies: drop into TeamCode/src/org/firstinspires/ftc/teamcode/
+// (and run main() with a JDK to dry-run the same self-test as math_core.py).
 package org.firstinspires.ftc.teamcode.hive;
 
 public final class BallMath {
     private BallMath() {
     }
 
+    // Unit vector toward the ball in the robot frame (x=forward, y=left, z=up).
+    // pinhole/tangent convention, matching the Limelight's tx/ty.
     public static double[] camRay(double txDeg, double tyDeg, double pitchDeg) {
         double tx = Math.toRadians(txDeg);
         double ty = Math.toRadians(tyDeg);
@@ -18,6 +23,8 @@ public final class BallMath {
         return new double[]{zc * cf + yc * sf, -xc, -zc * sf + yc * cf};
     }
 
+    // Field (x, y) of the ball center + distance + bearing to it.
+    // Returns null if the ray never reaches the ball's height.
     public static double[] ballFieldPos(double rx, double ry, double headingDeg,
                                  double txDeg, double tyDeg, double pitchDeg,
                                  double camH, double ballH) {
@@ -35,6 +42,7 @@ public final class BallMath {
                 Math.toDegrees(Math.atan2(by - ry, bx - rx))};
     }
 
+    // Distance from apparent angular size: dist = sqrt(K / ta). ta in 0..1 fraction.
     public static Double rangeFromTa(double taFrac, double calibK) {
         if (taFrac <= 1e-9) {
             return null;
@@ -42,11 +50,13 @@ public final class BallMath {
         return Math.sqrt(calibK / taFrac);
     }
 
+    // Robot-center pose so the intake mouth lands on the ball.
     public static double[] pickupPose(double bx, double by, double headingToDeg, double intakeReach) {
         double h = Math.toRadians(headingToDeg);
         return new double[]{bx - intakeReach * Math.cos(h), by - intakeReach * Math.sin(h), headingToDeg};
     }
 
+    // ---- self test mirrors math_core.py ----
     private static double[] invertAngles(double rx, double ry, double headingDeg,
                                          double pitchDeg, double camH, double ballH,
                                          double bx, double by) {

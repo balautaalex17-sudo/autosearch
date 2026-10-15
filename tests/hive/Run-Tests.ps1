@@ -32,4 +32,14 @@ foreach($test in @('org.firstinspires.ftc.teamcode.hive.tests.IntegrationSafetyT
     & (Join-Path $JavaHome 'bin\java.exe') -cp "$output;$classpath" $test 2>&1 | ForEach-Object {Write-Output $_.ToString()}
     if($LASTEXITCODE -ne 0){throw "Hive fixture failed: $test"}
 }
+$driveOutput=Join-Path $output 'full-auto-test'
+New-Item -ItemType Directory -Path $driveOutput -Force | Out-Null
+$driveSources=@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'drive-fixtures') -Filter '*.java' | ForEach-Object FullName)
+$driveSources+=@(Join-Path $source 'robot\HiveAuto.java')
+$driveSources+=@(Join-Path $source 'robot\HiveRobot.java')
+$driveSources+=@(Join-Path (Split-Path $source) 'Hardware\DrivetrainHardware.java')
+& (Join-Path $JavaHome 'bin\javac.exe') --release 8 -cp "$output;$classpath" -d $driveOutput @driveSources
+if($LASTEXITCODE -ne 0){throw 'Full Hive Auto fixture compilation failed.'}
+& (Join-Path $JavaHome 'bin\java.exe') -cp "$driveOutput;$output;$classpath" HiveAutoBehaviorTest 2>&1 | ForEach-Object {Write-Output $_.ToString()}
+if($LASTEXITCODE -ne 0){throw 'Full Hive Auto fixture failed.'}
 Write-Host 'Hive tests passed using real SDK12/Pedro libraries and disposable camera/motor fixtures. No robot connection.'

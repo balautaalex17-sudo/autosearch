@@ -11,7 +11,7 @@ reference, not the configuration authority for this robot.
 
 Local adaptations: SDK12 raw result validation and a single reading per control
 cycle, distinct-frame confirmation, frozen/stale frame stops, current motor
-names/directions, limited motion power, separate attempt and sensor counts,
+names/directions, bounded slow-test motion, honest attempt/sensor counts,
 finite geometry checks, a calibration screen and DECODE Pinpoint integration.
 See `docs/HIVE_INTEGRATION.md` for the actual defaults and installation steps.
 
@@ -25,6 +25,7 @@ Upstream v2 credits the FTC-BioBuzz dataset by Bluedarkup (MIT) and Chunc Pollen
 by Arush's Workspace (CC BY 4.0). Model/dataset details and terms:
 https://github.com/hivevisionftc/Hive-Vision/releases/tag/v2.0.0
 
-The follower profile comes from DECODE's `pedroPathing/Constants.java`, with
-all four motor directions set to REVERSE and maximum power reduced to 0.30.
-Recheck the profile if the chassis, pods, gearing or weight change.
+The DECODE follower profile was adapted from the user's local
+`DECODE/DECODE/TeamCode/.../pedroPathing/Constants.java`. Right motor directions
+use the later correction recorded in this project's AGENTS.md. The profile
+requires physical rechecking if the chassis, pods, gearing or weight changed.

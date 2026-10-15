@@ -4,18 +4,19 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+/** Decisions using the FTC sample's image measurements; Pinpoint is only for search motion. */
 public final class BallSearchController {
     public enum State { SEARCHING, RELOCATING, ALIGNING, APPROACHING, ARRIVED, STOPPED }
 
     public static final class Settings {
-
+        // Nu există prag de oprire în exemplul FTC. Se măsoară pe robot, nu se inventează.
         public double stopBlobAreaPixels = Double.NaN;
         public double maxForwardPower = 0.20;
         public double minForwardPower = 0.07;
         public double maxTurnPower = 0.25;
         public double minAlignPower = 0.07;
         public double turnGain = 0.4;
-
+        // Eroare normalizată: 0 = centrul imaginii, +1 = marginea din dreapta.
         public double alignTolerance = 0.08;
         public double realignError = 0.30;
         public double alignmentHoldSeconds = 0.15;
@@ -74,7 +75,7 @@ public final class BallSearchController {
         }
 
         boolean isCompleteCircle() {
-
+            // ROI-ul original cuprinde 75% din imagine. O pată tăiată are arie incompletă.
             return centerX - radiusPixels > imageWidth * 0.125
                     && centerX + radiusPixels < imageWidth * 0.875
                     && centerY - radiusPixels > imageHeight * 0.125
@@ -105,6 +106,7 @@ public final class BallSearchController {
     private final List<KnownBall> otherBalls = new ArrayList<>();
     private final List<Target> previousVisibleOthers = new ArrayList<>();
 
+    /** Keep other observed balls across temporary occlusion, until a new search begins. */
     private static final class KnownBall {
         Target observation;
 
@@ -123,6 +125,7 @@ public final class BallSearchController {
         return Double.isFinite(area) && area >= 50 && area <= 20000;
     }
 
+    /** Raw image area at the chosen stop position, with no conversion to physical distance. */
     public static double measureStopArea(List<Target> targets, double alignTolerance) {
         Target target = largest(targets);
         if (target == null || !target.isCompleteCircle()
@@ -185,7 +188,7 @@ public final class BallSearchController {
         }
 
         if (state == State.SEARCHING) {
-
+            // Positive turn is clockwise; Pinpoint heading increases counterclockwise.
             scanRadians = Math.max(0, scanRadians - headingChange);
             if (scanRadians >= 2 * Math.PI - Math.toRadians(5)) {
                 if (relocations >= settings.maxRelocations) {
@@ -303,7 +306,8 @@ public final class BallSearchController {
                 secondDifference = difference;
             }
         }
-
+        // Two new blobs can both fit the old position, even before either is remembered.
+        // Stop on a tie/near-tie instead of letting camera list order choose our next target.
         if (best != null && secondDifference - bestDifference <= settings.targetAmbiguityMargin)
             return null;
         return best;
@@ -331,7 +335,7 @@ public final class BallSearchController {
         List<Target> current = new ArrayList<>();
         for (Target target : targets)
             if (target != null && target.isUsable()) current.add(target);
-
+        // O singură pată nu dovedește care dintre mingile văzute înainte a rămas.
         if (current.size() < 2 || previousVisibleOthers.isEmpty()) return null;
         current.sort(IMAGE_ORDER);
         List<Target> previous = new ArrayList<>(previousVisibleOthers);
@@ -361,7 +365,7 @@ public final class BallSearchController {
         for (KnownBall other : otherBalls)
             if (matchScore(best.target, other.observation, best.dx, best.dy)
                     <= selectedDifference + settings.targetAmbiguityMargin) return null;
-
+        // Actualizăm amintirile numai după alegere, inclusiv mingile temporar ascunse.
         for (KnownBall other : otherBalls) {
             Target t = other.observation;
             other.observation = new Target(t.label,
@@ -398,13 +402,13 @@ public final class BallSearchController {
                 total += difference;
             }
         }
-
+        // Două sau mai multe cercuri distincte trebuie să confirme aceeași deplasare.
         return support == 0 ? null : new SceneMatch(candidate, dx, dy, total / (support + 1), support);
     }
 
     private boolean selectedCanBeAbsent(List<Target> current, List<Target> previous, SceneMatch selected) {
         if (previous.size() < selected.support + 1) return false;
-
+        // Verificăm și explicația în care numai vecinii au rămas, fără mingea aleasă.
         for (int prior = 0; prior < previous.size(); prior++) {
             Target previousAnchor = previous.get(prior);
             List<Target> remaining = new ArrayList<>(previous);
@@ -432,7 +436,7 @@ public final class BallSearchController {
     }
 
     private boolean rememberOtherBalls(List<Target> targets, Target selected) {
-
+        // One-to-one updates stop two nearby competitors from collapsing into one record.
         int existingCount = otherBalls.size();
         boolean[] updated = new boolean[existingCount];
         for (Target target : targets) {
@@ -473,7 +477,7 @@ public final class BallSearchController {
             return Double.POSITIVE_INFINITY;
         double areaRatio = current.areaPixels / previous.areaPixels;
         if (areaRatio < 1.0 / 3 || areaRatio > 3) return Double.POSITIVE_INFINITY;
-
+        // Asociere între imagini: centru apropiat și arie asemănătoare, fără poziție în teren.
         return Math.hypot(current.horizontalError - previous.horizontalError - dx,
                 current.verticalError - previous.verticalError - dy) + 0.15 * Math.abs(Math.log(areaRatio));
     }

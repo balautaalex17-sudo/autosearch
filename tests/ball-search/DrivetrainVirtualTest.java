@@ -10,6 +10,7 @@ import java.lang.reflect.Proxy;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/** Real FTC interfaces and production drivetrain, with simulated motors and no robot connection. */
 public final class DrivetrainVirtualTest {
     private static int checks;
 
@@ -34,6 +35,8 @@ public final class DrivetrainVirtualTest {
                     }
                 });
 
+        // DECODE mounts left and right motors on opposite sides. Reverse direction cancels
+        // the left mounting sign, yielding wheel-surface speed positive toward robot front.
         double wheelSpeed(boolean left) {
             double shaftSign = direction == DcMotorSimple.Direction.REVERSE ? -1 : 1;
             return power * shaftSign * (left ? -1 : 1);
@@ -99,7 +102,7 @@ public final class DrivetrainVirtualTest {
         double lr = motors.get("leftrear").wheelSpeed(true);
         double rr = motors.get("rightrear").wheelSpeed(false);
         double scale = Math.max(1, Math.abs(forward) + Math.abs(right) + Math.abs(clockwise));
-
+        // Independently recover body motion from wheel speeds (ideal mecanum kinematics).
         near((lf + rf + lr + rr) / 4, forward / scale, "body forward");
         near((lf - rf - lr + rr) / 4, right / scale, "body right");
         near((lf - rf + lr - rr) / 4, clockwise / scale, "clockwise body rotation");

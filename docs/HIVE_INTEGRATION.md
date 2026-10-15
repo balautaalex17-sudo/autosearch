@@ -8,12 +8,12 @@ The source is pinned in `third_party/hive-vision/UPSTREAM.md`.
 
 | Mode, group Hive | Purpose |
 | --- | --- |
-| **Hive Vision Setup** | Live detections and saved calibration. Never obtains or powers a motor. |
-| **Hive Ball Search** | Camera search, confirmed target lock, slow approach, brief target-loss coast and intake dwell. No odometry required. |
+| **Hive Ball Search** | Full camera search, confirmed target lock, steering/approach, brief target-loss coast and intake dwell. Uses the owner's requested temporary geometry; no odometry required. |
 | **Hive Pinpoint Collect** | Scan and remember ball positions, plan an approach with Pedro, finish with camera tracking and collect. Requires checked Pinpoint tuning and a starting pose. |
 
 `Auto_BALL_SEARCH` continues to use the original `yellow_pollen.py` v2 on camera
-pipeline **0**. The Hive modes select camera pipeline **1**. The Android APK
+pipeline **0**. Both Hive autonomous modes require live camera pipeline **1**.
+The separate three-second rotation test has been removed. The Android APK
 contains both implementations; installing it does not upload a camera model.
 
 ## Camera files and installation
@@ -32,7 +32,7 @@ the Limelight dashboard:
 2. Upload `best_limelight3a_ssd_mobilenetv2_300x300_v2_int8_dets25.tflite` and `labels.txt`.
 3. Select **CPU**, input **300 x 300**, confidence threshold **0.85** initially.
 4. Keep the crosshair at the optical centre for angle-based distance calculations.
-5. Save the pipeline. In `Hive Vision Setup`, check that the correct class and angles appear.
+5. Save the pipeline. With an actual target visible, check the class and angles in the Limelight dashboard.
 
 Class order is `0 yellow_pollen`, `1 red_nectar`, `2 blue_nectar`. The release is
 not trained to identify the old DECODE purple/green balls as these three classes.
@@ -46,54 +46,74 @@ model weights installed on the camera; upload the verified files above.
 Upstream installation details and training provenance:
 https://github.com/hivevisionftc/Hive-Vision/releases/tag/v2.0.0
 
-## Calibration with the photo estimate
+## Calibration in code
 
-Lens height starts at **24 cm**, estimated from a robot photo with approximately
-**+/-5 cm uncertainty**. Camera tilt starts at **0 degrees**. Check both values
-on the robot before relying on the distance estimate.
+The owner requested removing the separate setup program. All current-robot
+measurements and checks now live in:
 
-The setup screen uses centimetres and degrees; Hive and Pedro internally use
-inches and radians where indicated. Values are saved on this Robot Controller
-and survive restarting the OpMode or installing an update with app data retained.
+`TeamCode/src/main/java/org/firstinspires/ftc/teamcode/hive/robot/RobotCalibration.java`
 
-- D-pad **up/down**: select a field.
-- D-pad **left/right**: change it by 1; hold **LB** for 0.1 steps. For yes/no fields, toggle.
-- **A**: save all fields.
-- **B**: cycle preview between yellow, red and blue.
-- **X**: with a confirmed ball at the intake and valid geometry, capture its
-  estimated floor distance as the pickup distance. Press A to save it.
+Edit this file, rebuild the APK and install the update. Each Hive run uses those
+code values directly. Old saved calibration is no longer loaded and cannot
+override an edit. There is no separate save button or setup OpMode.
 
-For a direct driving test, enter the actual **ball centre height** and
-**camera-to-ball floor distance at pickup**, check the provisional tilt, and
-mark the **wheel directions checked** field after a wheels-raised test. Height
-can remain estimated during setup. Unset ball size/pickup distance
-keeps automatic motion blocked and the setup screen gives the exact reason.
-Measure ball centre height for the selected game element, not the old green ball.
+| Field | Current value | Meaning |
+| --- | --- | --- |
+| `cameraHeightCm` | **27.5 cm** | User-measured height from lens centre to floor. |
+| `driveVerified` | **true** | Owner confirmed forward/turn wheel directions physically correct. |
+| `cameraPitchDeg` | **25 degrees, ESTIMATED** | Temporary tilt down from horizontal. |
+| `ballCenterCm` | **7.62 cm, ESTIMATED** | Temporary floor-to-centre ball height (upstream 3 inches). |
+| `pickupDistanceCm` | **40.64 cm, ESTIMATED** | Temporary horizontal lens-to-ball pickup distance (upstream 16 inches). |
+| `geometryEstimated` | **true** | INIT/run telemetry labels the three values as temporary estimates. |
 
-Distance is `(lens height - ball centre height) / tan(tilt - vertical angle)`.
-An angle above the horizon cannot give a valid floor distance. If a level mount
-loses the ball well before the intake, adjust the mount or the approach design;
-do not compensate by increasing the blind coast time. X cannot capture a ball
-that the camera cannot see.
+The owner requested estimates to enable the full direct camera hunt now. These
+are [Hive v2's original starting values](https://raw.githubusercontent.com/hivevisionftc/Hive-Vision/5181638d3856124a09bff3f9c345d8eb21034c2a/ftc_ball_chase_lib/final/HiveConfig.java),
+not measurements of this robot or its balls. A wrong tilt or pickup distance can
+make the robot stop too far away or drive too close. Replace all three with real
+measurements and set `geometryEstimated=false` after checking them. The measured
+lens height remains 27.5 cm. Invalid numeric values still block motion; estimates
+do not bypass camera health or detection checks. Pinpoint refuses estimated geometry.
 
-For Pinpoint mode, also enter camera forward/left offsets from drivetrain centre,
-starting field X/Y **inches**, heading **degrees counterclockwise**, and mark
-Pinpoint tuning checked. Re-enter the start pose if the robot starts elsewhere.
-The current template field bounds are 6..138 inches; paths are not obstacle-aware.
+For a spherical ball resting on the floor, centre height is half its diameter.
+For pickup distance, place the ball directly ahead at the desired intake point
+and measure along the floor between the point below the lens and the point
+below the ball centre. Measure tilt down from horizontal; enter zero only if
+the camera is level. Use the actual Hive target, not an old game element.
+
+The code uses centimetres and degrees and converts lengths to inches once in
+`apply()`. With a target centred horizontally, distance is
+`(lens height - ball centre height) / tan(tilt - vertical angle)`.
+A camera ray that cannot reach the ball's height is rejected. The Limelight
+still needs to be connected with the model installed in pipeline 1.
+
+For Pinpoint mode, the same file also contains camera forward/left offsets,
+starting field X/Y **inches**, heading **degrees counterclockwise**, and the
+Pinpoint tuning check. These are not needed for direct Hive Ball Search.
+Update the code pose if the robot starts elsewhere. Field bounds are 6..138
+inches; paths are not obstacle-aware.
 
 ## Robot mapping and first-test limits
 
 - Motors: `leftfront`, `rightfront`, `leftrear`, `rightrear`, all **REVERSE**, BRAKE,
-  RUN_WITHOUT_ENCODER.
+  RUN_WITHOUT_ENCODER. This follows the later AutoSearch motor correction.
 - Limelight: `limelight`. Intake: `motor_intake`, FORWARD, BRAKE.
 - No old turret, launcher servos or old colour sensors are commanded.
-- Direct forward power maximum **0.15**, search turn **0.20**, final approach turn
-  maximum **0.25**, wheel power capped at **0.30**. Pedro drivetrain cap is **0.30**.
+- Direct forward power maximum **0.25**, search turn **0.45**, final approach turn
+  maximum **0.25**, wheel power capped at **0.45**. Pedro drivetrain cap is **0.30**.
 - Confidence **0.85**, **3 distinct frames** to adopt a target, **20 seconds** maximum
   hunt time. A during INIT selects colour; D-pad chooses **1..3 completed attempts**.
 - B during a run or Driver Station STOP ends the mode. Normal and exceptional
   exits stop drivetrain, intake and camera. Stale/frozen/malformed camera data
   ends the hunt; a fresh empty scene permits searching.
+
+After a run, the motors, intake and camera stop before the result screen waits
+for Driver Station STOP. Read **Stopped** and **Camera at stop** before pressing
+STOP. Hive Ball Search distinguishes a camera fault, invalid geometry, the hunt
+time limit, an exhausted search sweep and the completed pickup-attempt goal.
+The camera message is captured from the final loop, including the frame that
+caused a fault. Without an intake sensor, a completed attempt is still not a
+confirmed pickup. A blocked start also keeps its reason visible. This screen
+does not restart motion when the camera recovers.
 
 The DECODE Pinpoint profile retains mass 16.4 kg, x/y velocity 80.308/59.15,
 forward pod Y -7.36 inches, strafe pod X 1.276 inches, `pinpoint`, 4-bar pod
@@ -129,7 +149,7 @@ can implement `PickupConfirmer`; a full-storage signal can implement
 | Ray projection, area calibration math, pickup pose math | `BallMath` |
 
 Helpers are available through `HiveRobot.controller()`, `.mecanum()` and
-`.pedro(follower)`. The factories check the corresponding saved calibration.
+`.pedro(follower)`. The factories check the corresponding code calibration.
 For example, inside an autonomous OpMode's `runOpMode()`:
 
 ```java

@@ -1,10 +1,11 @@
 package org.firstinspires.ftc.teamcode.Auto;
 
+/** Search, align and approach using native Limelight degrees and target-area percentage. */
 public final class LimelightBallSearchController {
     public enum State { SEARCHING, ALIGNING, APPROACHING, ARRIVED, STOPPED }
     public static final class Settings {
         public double stopAreaPercent = Double.NaN;
-
+        // kP comes from corrected AutoTest.java; the other limits are assistance extensions.
         public double turnGain = 0.0015;
         public double maxTurnPower = 0.4;
         public double maxForwardPower = 0.20;
@@ -62,13 +63,13 @@ public final class LimelightBallSearchController {
         faultSince = Double.NaN;
         if (!frame.targetPresent) {
             if (state != State.SEARCHING) {
-
+                // Primary tx/ta contain no persistent identity. Never silently replace a lost target.
                 halt("Target lost: release LB before selecting another ball"); return zero(stopReason);
             }
             if (seconds >= settings.scanTimeoutSeconds) { halt("In-place search time limit"); return zero(stopReason); }
             return new Command(0, settings.searchTurnPower, "Searching in place clockwise");
         }
-
+        // A fresh valid target at the measured size stops every movement, including alignment.
         if (frame.areaPercent >= settings.stopAreaPercent) { state = State.ARRIVED; return zero("Measured target area reached"); }
         if (state == State.SEARCHING) state = State.ALIGNING;
         double error = Math.abs(frame.txDegrees);

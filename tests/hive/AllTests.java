@@ -333,6 +333,7 @@ public class AllTests {
                     "search turn is a clockwise spin (LF/LB +, RF/RB -)");
             pumpController(c, 3000);
             check(c.isDone(), "empty field hits the dead-reckoned sweep cap -> DONE");
+            check(c.getStopReason().equals("Search sweep finished without a target"), "search exhaustion has a distinct stop reason");
             check(c.getPickups() == 0, "no pickups on an empty field");
             check(lf.power == 0 && rf.power == 0 && lb.power == 0 && rb.power == 0, "motors zeroed at DONE");
         } finally {
@@ -417,7 +418,7 @@ public class AllTests {
         HiveConfig.PICKUP_DWELL_MS = 20;
         HiveConfig.PICKUP_CONFIRM_MS = 250;
         try {
-
+            // 1) confirmer says NO -> never credited, counted as a miss, moves on
             RobotHarness rig = new RobotHarness();
             MockMotor lf = new MockMotor(), rf = new MockMotor(), lb = new MockMotor(), rb = new MockMotor();
             MockMotor intake = new MockMotor();
@@ -430,13 +431,14 @@ public class AllTests {
             c.update();
             check(c.getState() == BallChaseController.State.PICKUP, "close + aimed -> PICKUP");
             rig.source.frame++;
-            rig.source.dets = dets();
+            rig.source.dets = dets();                       // ball gone: nothing to re-chase
             pumpController(c, 1500);
             check(c.getPickups() == 0 && c.getFailedPickups() == 1,
                     "unconfirmed dwell -> 0 pickups credited, 1 failed");
             check(c.getState() == BallChaseController.State.SEARCHING,
                     "missed pickup drops the lock and moves on, not DONE");
 
+            // 2) confirmer says YES -> pickup counted exactly as before
             RobotHarness rig2 = new RobotHarness();
             MockMotor lf2 = new MockMotor(), rf2 = new MockMotor(),
                       lb2 = new MockMotor(), rb2 = new MockMotor();
@@ -525,7 +527,7 @@ public class AllTests {
         HiveConfig.PICKUP_DWELL_MS = 20;
         HiveConfig.PICKUP_CONFIRM_MS = 250;
         try {
-
+            // 1) confirmer says NO -> never credited, counted as missed grabs, keeps hunting
             RobotHarness rig = new RobotHarness();
             BallChaseFollower h = new BallChaseFollower(rig.follower, rig.newTracker(), null);
             h.setAllowedClasses(BallTracker.CLASS_RED);
@@ -538,6 +540,7 @@ public class AllTests {
             check(h.getPickups() == 0 && h.getFailedPickups() >= 1,
                     "unconfirmed dwell -> 0 pickups credited, >= 1 failed");
 
+            // 2) confirmer says YES -> pickup credited exactly as before
             RobotHarness rig2 = new RobotHarness();
             BallChaseFollower h2 = new BallChaseFollower(rig2.follower, rig2.newTracker(), null);
             h2.setAllowedClasses(BallTracker.CLASS_RED);

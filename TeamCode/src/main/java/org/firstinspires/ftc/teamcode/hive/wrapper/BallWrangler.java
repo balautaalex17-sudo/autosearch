@@ -1,3 +1,9 @@
+/*
+ * BallWrangler - fluent verb API for ball collecting, drivetrain-agnostic
+ * (subclasses supply only the motion). Class docs moved to
+ * ../MODULES.md (#wrapperballwrangler) - verb groups, one-shot chains,
+ * cross-chain then(other).
+ */
 package org.firstinspires.ftc.teamcode.hive.wrapper;
 
 import com.qualcomm.hardware.limelightvision.Limelight3A;
@@ -23,10 +29,19 @@ public abstract class BallWrangler {
     public static final BallColor BLUE  = BallColor.BLUE;
     public static final BallColor YELLOW = BallColor.YELLOW;
 
+    /* All tunables live in ONE file: HiveConfig. Every step reads them at point
+     * of use, so editing HiveConfig (or a config system driving it at runtime)
+     * takes effect immediately - nothing is copied here at class load. */
+
+    /** Pluggable full-intake detector; grabAll()/grabUpTo() stop when this says full. */
     public interface FullSensor {
         boolean isFull();
     }
 
+    /* ---------------- perception ---------------- */
+
+    /** A drivetrain-free snapshot of one confident detection. subclasses and the
+     *  WrapperLogicTest feed these in; the default reads the Limelight. */
     protected static final class Det {
         final int classId;
         final double bearingDeg, elevDeg, confidence, area;
@@ -40,11 +55,13 @@ public abstract class BallWrangler {
     }
 
     protected final BallTracker tracker;
-    protected final DcMotor intake;
-    protected final FullSensor full;
+    protected final DcMotor intake;         // may be null
+    protected final FullSensor full;        // may be null
 
     private Set<Integer> huntAllowed = new HashSet<>(BallTracker.CLASSES_RED_BLUE);
     private PickupConfirmer pickupConfirmer = null;
+
+    /* ---------------- chain state ---------------- */
 
     private final ArrayList<Step> chain = new ArrayList<>();
     private final HashSet<Step> entered = new HashSet<>();
@@ -60,10 +77,12 @@ public abstract class BallWrangler {
     private int confirmedPickups;
     private int pickups = 0;
 
+    /* ---------------- steps ---------------- */
+
     private interface Step {
         void onEnter();
-        boolean frame();
-        boolean won();
+        boolean frame();          // true when this step is complete
+        boolean won();            // reached its goal (vs failed / not-found)
         Runnable fallback();
         void setFallback(Runnable r);
         double timeoutSec();
@@ -98,8 +117,13 @@ public abstract class BallWrangler {
         if (intake != null) intake.setPower(p);
     }
 
+    /** Observed every time an intake power is commanded (including 0). Hook for
+     *  tests and subclasses that want to watch (not veto) intake commands. */
     protected void onIntake(double power) {}
 
+    /** Chase one ball to the intake (or to a standoff for approach/nudge).
+     *  resolve() picks the target the moment the step starts; chaseThen locks the
+     *  tracker onto exactly that ball so two-ball flip-flop stays off. */
     private class ChaseStep extends AStep {
         private final Supplier<Target> resolve;
         private final boolean intakeDuring;
@@ -114,7 +138,7 @@ public abstract class BallWrangler {
         private double lastSeenDist = Double.MAX_VALUE;
         private final ElapsedTime lastSeen = new ElapsedTime();
         private final ElapsedTime dwell = new ElapsedTime();
-        private Set<Integer> prevAllowed;
+        private Set<Integer> prevAllowed;   // tracker's allowed set we must restore on exit
 
         ChaseStep(Supplier<Target> resolve, boolean intakeDuring, double stopDist,
                   boolean dwellPickup, boolean accountPickup) {
@@ -160,7 +184,9 @@ public abstract class BallWrangler {
             }
             if (s.predicted) {
                 if (lastSeenDist <= HiveConfig.COAST_MAX_DIST) return coastOrArrive();
-
+                // A predicted turn uses the last-known angle, which goes STALE
+                // while the ball is missing - after PREDICT_TURN_MS of no real
+                // sighting, hold position instead of creeping toward an old angle.
                 if (lastSeen.milliseconds() > HiveConfig.PREDICT_TURN_MS) {
                     drive(0, 0, 0);
                     return false;
@@ -194,6 +220,10 @@ public abstract class BallWrangler {
             return false;
         }
 
+        /** Ball is at the intake: dwell the intake if asked, then confirm the
+         *  ball actually made it in (confirmer). A confirmer's negative answer
+         *  starts the confirm window; a window <= 0 is a ONE-SHOT check right
+         *  at the end of the dwell - the step never waits forever on a miss. */
         private boolean arrive() {
             drive(0, 0, 0);
             if (!dwellPickup) {
@@ -220,6 +250,7 @@ public abstract class BallWrangler {
             return false;
         }
 
+        /** Ball vanished right at the intake: coast, then treat it as picked. */
         private boolean coastOrArrive() {
             if (lastSeen.milliseconds() < HiveConfig.COAST_MS) {
                 intakePower(intakeDuring ? HiveConfig.INTAKE_POWER : 0);
@@ -237,6 +268,8 @@ public abstract class BallWrangler {
             return true;
         }
 
+        /** Restore the tracker's allowed-class set that was narrowed on entry
+         *  (a chase of one color must not silently exclude the others after). */
         private void restoreAllowed() {
             if (prevAllowed != null) tracker.setAllowedClasses(prevAllowed);
         }
@@ -255,8 +288,14 @@ public abstract class BallWrangler {
         @Override public boolean won() { return won; }
     }
 
+    /** grabAll() / grabUpTo(n): keep chasing balls until nothing is left, the
+     *  intake is full, the count is reached, or a ball keeps failing to arrive
+     *  (GRAB_FAIL_LIMIT consecutive timed-out/lost chases - stops the retry
+     *  loop instead of chasing an unreachable ball forever). Each ball gets its
+     *  own lock. won() = collected at least one, so grabAll().orElse(...) fires
+     *  when the gather found nothing at all. */
     private class GatherStep extends AStep {
-        private final int upTo;
+        private final int upTo;   // 0 = unlimited
         private int n = 0;
         private int consecutiveFails = 0;
         private ChaseStep inner = null;
@@ -295,8 +334,12 @@ public abstract class BallWrangler {
         @Override public boolean won() { return n > 0; }
     }
 
+    /** Rotate in place until a ball shows up, the sweep is covered, or the clock
+     *  runs out. The swept angle ACCUMULATES per-frame heading deltas instead of
+     *  trusting one absolute reading, so a heading wrap/jump mid-scan can't
+     *  reset the budget (or instantly spend it). */
     private class ScanStep extends AStep {
-        private final BallColor color;
+        private final BallColor color;       // null = any allowed color
         private final boolean clockwise;
         private double prevHeading;
         private double swept = 0;
@@ -336,11 +379,12 @@ public abstract class BallWrangler {
         }
     }
 
+    /** Turn in place until the chosen ball is nearly centered, or give up. */
     private class AlignStep extends AStep {
         private final Supplier<Target> resolve;
         private Target target;
         private boolean aimed = false;
-        private Set<Integer> prevAllowed;
+        private Set<Integer> prevAllowed;   // tracker's allowed set we must restore on exit
 
         AlignStep(Supplier<Target> resolve) {
             this.resolve = resolve;
@@ -380,6 +424,7 @@ public abstract class BallWrangler {
             return false;
         }
 
+        /** Restore the tracker's allowed-class set that was narrowed on entry. */
         private void restoreAllowed() {
             if (prevAllowed != null) tracker.setAllowedClasses(prevAllowed);
         }
@@ -387,6 +432,9 @@ public abstract class BallWrangler {
         @Override public boolean won() { return aimed; }
     }
 
+    /** Reverse straight for a set distance, intake off (backs the robot out after
+     *  a grab/jam). The intake is zeroed on entry so an earlier intakeOn() cannot
+     *  keep pulling through the back-off. */
     private class BackStep extends AStep {
         private final double inches;
         private double deadlineSec = 0;
@@ -410,6 +458,8 @@ public abstract class BallWrangler {
         @Override public boolean won() { return t0.seconds() >= deadlineSec; }
     }
 
+    /** Drive to a field pose (searchAt / then / thenReturnTo). Fails fast when
+     *  the drivetrain has no localization; the chain simply moves on. */
     private class GoToStep extends AStep {
         private final RobotPose pose;
         private boolean arrived = false;
@@ -448,6 +498,7 @@ public abstract class BallWrangler {
         @Override public boolean won() { return true; }
     }
 
+    /** reverse(sec): run the intake backwards to unjam. */
     private class ReverseStep extends AStep {
         private final double sec;
         ReverseStep(double sec) { this.sec = sec; }
@@ -460,6 +511,11 @@ public abstract class BallWrangler {
         @Override public boolean won() { return t0.seconds() >= sec; }
     }
 
+    /** ifSeen(color).grab(color): run a sub-chain only when a ball is visible;
+     *  skip cleanly otherwise. A skipped condition reports !won() so an
+     *  .orElse() fallback can fire - and so does a condition whose sub-steps
+     *  RAN but failed (e.g. the grab gave up or timed out): won() requires every
+     *  sub-step to have finished AND succeeded. */
     private class ConditionalStep extends AStep {
         private final Supplier<Boolean> test;
         private final Supplier<List<Step>> build;
@@ -500,6 +556,8 @@ public abstract class BallWrangler {
         @Override public boolean won() { return sub != null && subPos >= sub.size() && allWon; }
     }
 
+    /* ---------------- constructors ---------------- */
+
     public BallWrangler(Limelight3A limelight, DcMotor intakeOrNull) {
         this(new BallTracker(limelight), intakeOrNull, null);
     }
@@ -515,6 +573,8 @@ public abstract class BallWrangler {
         tracker.setAllowedClasses(huntAllowed);
     }
 
+    /* ---------------- subclass motion hooks ---------------- */
+
     protected boolean hasPose() { return false; }
     protected RobotPose robotPose() { return null; }
     protected boolean goToPose(RobotPose p) { return false; }
@@ -525,10 +585,14 @@ public abstract class BallWrangler {
     protected void loopHook() {}
     protected abstract void driveRobot(double fwd, double strafe, double turnCw);
 
+    /** Poll the tracker once per chase/align frame. Override in tests to feed
+     *  scripted sightings without a real Limelight. */
     protected BallTracker.Sighting trackerUpdate() {
-
+        // Moved steps from then(other) retain their original owner and tracker.
         return usingSnapshot ? tracker.updateFromSnapshot() : tracker.update();
     }
+
+    /* ---------------- color focus (which balls count as "allowed") ---------------- */
 
     public BallWrangler reds()      { setHunt(BallTracker.CLASS_RED); return this; }
     public BallWrangler blues()     { setHunt(BallTracker.CLASS_BLUE); return this; }
@@ -541,6 +605,8 @@ public abstract class BallWrangler {
         huntAllowed = new HashSet<>(Arrays.asList(ids));
         tracker.setAllowedClasses(huntAllowed);
     }
+
+    /* ---------------- finding (look, don't drive) ---------------- */
 
     public boolean canSee() { return !findList(null).isEmpty(); }
     public boolean canSee(BallColor color) { return !findList(color).isEmpty(); }
@@ -555,8 +621,11 @@ public abstract class BallWrangler {
     public Target findBiggest()    { return best(null, Metric.BIGGEST); }
     public Target findBestScore()  { return best(null, Metric.BEST_SCORE); }
 
+    /** find-style verbs, but with the returned Target field-positioned when the
+     *  drivetrain has localization. */
     public Target findNearestAtPose() { return withPose(findNearest()); }
 
+    /** Current confident detections from the Limelight, wrapped in Dets. Overridable for tests. */
     protected List<Det> rawDetections() {
         if (!usingSnapshot) tracker.refreshSource();
         List<BallTracker.RawDet> dets = tracker.getConfidentResults();
@@ -568,8 +637,11 @@ public abstract class BallWrangler {
         return out;
     }
 
+    /** How `best()` picks among the detections of a color. */
     private enum Metric { NEAREST, LEFTMOST, RIGHTMOST, BIGGEST, BEST_SCORE }
 
+    /** Pick the best detection by metric: nearest (lowest ty), leftmost,
+     *  rightmost, biggest (area, else nearest), or best score. Null if none. */
     private Target best(BallColor color, Metric metric) {
         List<Det> dets = findList(color);
         if (dets.isEmpty()) return null;
@@ -578,11 +650,11 @@ public abstract class BallWrangler {
         for (Det d : dets) {
             double v;
             switch (metric) {
-                case LEFTMOST: v = -d.bearingDeg; break;
-                case RIGHTMOST: v =  d.bearingDeg; break;
+                case LEFTMOST: v = -d.bearingDeg; break;               // most-negative tx
+                case RIGHTMOST: v =  d.bearingDeg; break;              // most-positive tx
                 case BIGGEST: v =  d.area > 0 ? d.area : 1.0 / distOf(d); break;
                 case BEST_SCORE: v = -scoreOf(distOf(d), d.bearingDeg, d.confidence); break;
-                default: v = -distOf(d); break;
+                default: v = -distOf(d); break;                        // NEAREST
             }
             if (best == null || v > bestV) { bestV = v; best = d; }
         }
@@ -610,6 +682,8 @@ public abstract class BallWrangler {
         return tracker.groundRange(d.elevDeg);
     }
 
+    /** Lower is better: base range, nudged up as the ball sits further off the
+     *  robot's forward axis and down as confidence rises. */
     public static double scoreOf(double distIn, double bearingDeg, double confidence) {
         double offAxis = Math.abs(bearingDeg) / HiveConfig.OFF_AXIS_SCALE_DEG;
         double conf = Range.clip((confidence - HiveConfig.MIN_CONF) / (1.0 - HiveConfig.MIN_CONF), 0, 1);
@@ -621,6 +695,10 @@ public abstract class BallWrangler {
         return t;
     }
 
+    /** Project a camera sighting into field coords (same geometry as BallChaseFollower).
+     *  The camera's mount offset (CAM_X_OFFSET forward, CAM_Y_OFFSET left, in
+     *  inches) is rotated from the camera frame and added to the robot pose, so
+     *  a camera not at robot center still produces field-accurate points. */
     public static double[] projectBall(double txDeg, double tyDeg, RobotPose pose) {
         if (pose == null || !Double.isFinite(txDeg) || !Double.isFinite(tyDeg)
                 || Math.abs(txDeg) >= 90 || Math.abs(tyDeg) >= 90
@@ -648,6 +726,8 @@ public abstract class BallWrangler {
         return t.withField(f[0], f[1]);
     }
 
+    /* ---------------- grabbing (drive and intake) ---------------- */
+
     public BallWrangler grabNearest()    { addChase(this::findNearest); return this; }
     public BallWrangler grab(BallColor c) { addChase(() -> find(c)); return this; }
     public BallWrangler grab(Target t)   { final Target tt = t; addChase(() -> tt); return this; }
@@ -668,6 +748,8 @@ public abstract class BallWrangler {
         return new ChaseStep(resolve, intakeDuring, stopDist, dwell, account);
     }
 
+    /* ---------------- searching ---------------- */
+
     public BallWrangler scan()          { add(new ScanStep(null, true)); return this; }
     public BallWrangler scanLeft()      { add(new ScanStep(null, false)); return this; }
     public BallWrangler scanRight()     { add(new ScanStep(null, true)); return this; }
@@ -678,6 +760,8 @@ public abstract class BallWrangler {
         scan();
         return this;
     }
+
+    /* ---------------- moving around a ball ---------------- */
 
     public BallWrangler approach(Target t) {
         final Target tt = t;
@@ -707,17 +791,29 @@ public abstract class BallWrangler {
         return this;
     }
 
+    /* ---------------- intake ---------------- */
+
     public BallWrangler intakeOn()  { add(new IntakeStep(HiveConfig.INTAKE_POWER)); return this; }
     public BallWrangler intakeOff() { add(new IntakeStep(0.0)); return this; }
     public BallWrangler reverse(double sec) { add(new ReverseStep(sec)); return this; }
 
     public boolean isFull() { return full != null && full.isFull(); }
 
+    /** Optional hardware confirmation for pickups (beam break, current spike).
+     *  See PickupConfirmer. Fluent. */
     public BallWrangler withPickupConfirmer(PickupConfirmer c) { pickupConfirmer = c; return this; }
+
+    /* ---------------- chaining / conditions ---------------- */
 
     public When ifSeen(BallColor color) { return new When(color); }
     public When when(BallColor color)   { return new When(color); }
 
+    /** The old-style `ifSeen(RED).grab(RED)` sugar. Every verb here is a thin
+     *  wrapper around ConditionalStep (run this sub-chain when the color is
+     *  visible, skip it otherwise, and report !won() when skipped or when the
+     *  sub-chain ran but failed). Continue the chain straight off the When:
+     *  within / then / thenReturnTo / go are delegated to the owning wrangler,
+     *  so `ifSeen(RED).grab(RED).within(6).go(this)` reads as one fluent line. */
     public class When {
         private final BallColor color;
         When(BallColor color) { this.color = color; }
@@ -750,6 +846,8 @@ public abstract class BallWrangler {
             return this;
         }
 
+        /* ---- fluent continuations, delegated to the owning wrangler ---- */
+
         public When within(double seconds)   { BallWrangler.this.within(seconds); return this; }
         public When orGiveUp(double seconds) { BallWrangler.this.orGiveUp(seconds); return this; }
         public When then(RobotPose pose)     { BallWrangler.this.then(pose); return this; }
@@ -758,6 +856,13 @@ public abstract class BallWrangler {
         public int go(LinearOpMode op)       { return BallWrangler.this.go(op); }
     }
 
+    /** `then(other)`: run `other`'s already-scheduled verbs right after this
+     *  chain's, so sequences can span two wranglers (e.g. a teleop wrangler's
+     *  grab followed by an auto wrangler's return-to-pose). `other` is drained -
+     *  its steps move HERE, so calling `other.go()/update()` later does nothing.
+     *  A same-wrangler call (`x.then(x.verb())`) stays a no-op confirm, since the
+     *  verb was already queued on this chain. Call before either chain has
+     *  started. */
     public BallWrangler then(BallWrangler other) {
         if (other == null || other == this) return this;
         if (other.running || other.finished || other.pos > 0)
@@ -772,17 +877,23 @@ public abstract class BallWrangler {
     public BallWrangler then(RobotPose pose) { add(new GoToStep(pose)); return this; }
     public BallWrangler thenReturnTo(RobotPose pose) { return then(pose); }
 
+    /** Time budget for the whole run - go()/update() stop and finish cleanly. */
     public BallWrangler within(double seconds) { budgetSec = seconds; return this; }
 
+    /** Caps the step added by the most recent verb (e.g. lookFor(RED).orGiveUp(3)). */
     public BallWrangler orGiveUp(double seconds) {
         if (last != null) last.setTimeout(seconds);
         return this;
     }
 
+    /** On the preceding step failing to find/do anything, run this fallback
+     *  instead of whatever comes next (it runs before the rest of the chain). */
     public BallWrangler orElse(Runnable fallback) {
         if (last != null) last.setFallback(fallback);
         return this;
     }
+
+    /* ---------------- step bookkeeping ---------------- */
 
     private void add(Step s) {
         chain.add(s);
@@ -804,6 +915,11 @@ public abstract class BallWrangler {
         chain.addAll(Math.min(pos + 1, chain.size()), fb);
     }
 
+    /* ---------------- run it ---------------- */
+
+    /** Drop every scheduled step and reset the wrangler to idle, so it can be
+     *  reused for a fresh chain (chains are one-shot: go()/update() never clear
+     *  them, and start() re-runs what is still queued). */
     public BallWrangler clear() {
         chain.clear();
         entered.clear();
@@ -816,6 +932,8 @@ public abstract class BallWrangler {
         return this;
     }
 
+    /** Begin a fresh run of whatever is in the chain. The chain itself survives
+     *  (call clear() first to rebuild a one-shot schedule on a reused wrangler). */
     public void start() {
         pos = 0;
         running = true;
@@ -829,6 +947,7 @@ public abstract class BallWrangler {
         tracker.reset();
     }
 
+    /** Drive one step forward. Returns true when the chain has finished. */
     public boolean update() {
         if (!running) return isDone();
         if (pickupConfirmer != null) pickupConfirmer.sample();
@@ -854,6 +973,7 @@ public abstract class BallWrangler {
         } finally { usingSnapshot = false; }
     }
 
+    /** Stop everything: wheels zeroed, intake off, back to idle. */
     public void abort() {
         running = false;
         finished = true;
@@ -870,6 +990,8 @@ public abstract class BallWrangler {
         setIntake(0);
     }
 
+    /** Blocking convenience: run the chain, own the loop (including the Pedro
+     *  follower), stream telemetry, abort on opMode stop, return balls picked. */
     public int go(LinearOpMode op) {
         try {
             start();
@@ -889,6 +1011,8 @@ public abstract class BallWrangler {
         } finally { abort(); }
     }
 
+    /* ---------------- status ---------------- */
+
     public boolean isDone()   { return finished; }
     public boolean isActive() { return running; }
     public int getConfirmedPickups() { return confirmedPickups; }
@@ -897,6 +1021,8 @@ public abstract class BallWrangler {
     public String lastError() { return lastError; }
     public BallColor colorOf(Target t) { return t == null ? null : t.color; }
 
+    /** Number of steps still scheduled (before go(), the whole chain; during a
+     *  run, only what is left). Useful in telemetry and cross-chain tests. */
     public int scheduled() {
         return Math.max(0, chain.size() - (running ? pos : 0));
     }
@@ -911,6 +1037,8 @@ public abstract class BallWrangler {
         t.addData("wrangler seen", near == null ? "none" : near.toString());
         if (lastError != null) t.addData("wrangler note", lastError);
     }
+
+    /* ---------------- helpers ---------------- */
 
     protected static double wrap(double a) {
         return Math.atan2(Math.sin(a), Math.cos(a));

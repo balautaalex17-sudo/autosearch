@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.Auto;
 
+/** Image freshness, independent of how often the control loop reads the same result. */
 public final class BallFrameTiming {
     private double cameraTimestamp = Double.NaN;
     private double firstSeenMillis;
@@ -27,7 +28,7 @@ public final class BallFrameTiming {
                 || !Double.isFinite(maximumAgeMillis) || maximumAgeMillis <= 0) return false;
 
         if (!Double.isFinite(cameraTimestamp) || imageTimestamp < cameraTimestamp) {
-
+            // Require a second distinct frame at startup or after a camera restart.
             cameraTimestamp = imageTimestamp;
             firstSeenMillis = localMillis - receiptAgeMillis;
             timestampAdvanced = false;
@@ -36,10 +37,11 @@ public final class BallFrameTiming {
             firstSeenMillis = localMillis - receiptAgeMillis;
             timestampAdvanced = true;
         } else {
-
+            // Re-reading one frame must never erase an already-known receipt delay.
             firstSeenMillis = Math.min(firstSeenMillis, localMillis - receiptAgeMillis);
         }
-
+        // The caller supplies frame age and latency; compare timestamp changes, not clock origins.
+        // Webcam capture and completion use System.nanoTime; localMillis uses the control clock.
         ageMillis = captureLatencyMillis + targetingLatencyMillis
                 + localMillis - firstSeenMillis;
         return timestampAdvanced && ageMillis <= maximumAgeMillis;

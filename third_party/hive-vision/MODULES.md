@@ -63,8 +63,8 @@ so a config system (e.g. Bylazar Configurables) or plain edits can drive them.
 
 ```java
 BallTracker tracker = new BallTracker(limelight);
-tracker.setAllowedClasses(pick);
-BallTracker.Sighting s = tracker.update();
+tracker.setAllowedClasses(pick);                  // or add classes one at a time
+BallTracker.Sighting s = tracker.update();        // once per loop
 ```
 
 **Class order on the 3A model** — `0 = yellow_pollen` (neutral),
@@ -97,13 +97,13 @@ SEARCHING -> CHASING -> COASTING -> PICKUP -> SEARCHING ... -> DONE
 
 ```java
 BallChaseController chase = new BallChaseController(tracker, lf, rf, lb, rb, intake);
-chase.setMaxPickups(2);
+chase.setMaxPickups(2);              // optional: end after 2 pickups
 chase.start();
 while (opModeIsActive() && !chase.isDone()) {
     chase.update();
     chase.addTelemetry(telemetry);
 }
-chase.abort();
+chase.abort();                       // hands motors back at zero
 ```
 
 **Pickup confirmation (optional)**
@@ -154,7 +154,7 @@ two drivers is consistent.
 **Usage**
 
 ```java
-follower.update();
+follower.update();                                   // YOU own this - we never call it
 BallChaseFollower hunt = new BallChaseFollower(follower, tracker, intake);
 hunt.setMaxPickups(3); hunt.setTimeBudgetSec(20);
 hunt.start();
@@ -192,7 +192,8 @@ readable API so an autonomous just says what it wants:
 
 ```java
 BallHunt hunt = new BallHunt(follower, limelight).alliance().collect(2).within(20);
-int picked = hunt.go(this);
+int picked = hunt.go(this);          // blocking: drives, picks 2 alliance balls
+// ...then go score the balls...
 ```
 
 | Verb | Meaning |
@@ -212,7 +213,7 @@ Loop-driven alternative (advanced / when you must keep your own loop):
 ```java
 hunt.start();
 while (opModeIsActive() && !hunt.isDone()) {
-    follower.update();
+    follower.update();   // YOU own follower.update() in this mode
     hunt.update();
     hunt.addTelemetry(telemetry);
     telemetry.update();

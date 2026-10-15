@@ -1,7 +1,5 @@
 package org.firstinspires.ftc.teamcode.hive.robot;
 
-import android.content.Context;
-import android.content.SharedPreferences;
 import com.pedropathing.follower.Follower;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -14,6 +12,7 @@ import org.firstinspires.ftc.teamcode.hive.*;
 import org.firstinspires.ftc.teamcode.hive.wrapper.MecanumWrangler;
 import org.firstinspires.ftc.teamcode.hive.wrapper.PedroWrangler;
 
+/** The current robot's hardware, shared by the Hive OpModes and reusable API. */
 public final class HiveRobot implements AutoCloseable {
     public final DrivetrainHardware drive;
     public final DcMotorEx intake;
@@ -23,12 +22,8 @@ public final class HiveRobot implements AutoCloseable {
     public final RobotCalibration calibration;
     public final PickupConfirmer pickupConfirmer;
 
-    public static SharedPreferences preferences(HardwareMap map) {
-        return map.appContext.getSharedPreferences("hive_robot_v2", Context.MODE_PRIVATE);
-    }
-
     public HiveRobot(HardwareMap map) {
-        calibration = RobotCalibration.load(preferences(map));
+        calibration = new RobotCalibration();
         calibration.apply();
         drive = new DrivetrainHardware(map);
         drive.initAutonomous();
@@ -48,7 +43,7 @@ public final class HiveRobot implements AutoCloseable {
         } else {
             DigitalChannel beam = map.get(DigitalChannel.class, beamName);
             beam.setMode(DigitalChannel.Mode.INPUT);
-
+            // Optional ACTIVE-LOW beam: each newly blocked transition can credit only one pickup.
             pickupConfirmer = new BeamPickupConfirmer(() -> !beam.getState());
         }
     }

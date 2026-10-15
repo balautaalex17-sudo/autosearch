@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.hive;
 
 import java.util.function.BooleanSupplier;
 
+/** Samples continuously, latches a newly blocked beam, and consumes each entry once. */
 public final class BeamPickupConfirmer implements PickupConfirmer {
     private final BooleanSupplier blocked;
     private boolean wasBlocked, pending;

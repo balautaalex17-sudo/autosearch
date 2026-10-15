@@ -1,13 +1,18 @@
+/*
+ * Target - one detected ball, as the verb API hands it out: everything the
+ * robot needs to aim and decide, in inches and degrees, plus an optional
+ * projected field position when the drivetrain has localization.
+ */
 package org.firstinspires.ftc.teamcode.hive.wrapper;
 
 public final class Target {
     public final BallColor color;
-    public final double bearingDeg;
-    public final double elevDeg;
-    public final double distIn;
-    public final double confidence;
-    public final double score;
-    public final double fieldX, fieldY;
+    public final double bearingDeg;   // camera tx, + = ball to the RIGHT
+    public final double elevDeg;      // camera ty, + = ball UP in image
+    public final double distIn;       // ground range camera -> ball, inches
+    public final double confidence;   // detector confidence (0..1 on this firmware)
+    public final double score;        // lower = better (see BallWrangler.scoreOf)
+    public final double fieldX, fieldY;   // NaN until projected from a pose
 
     public Target(BallColor color, double bearingDeg, double elevDeg,
                   double distIn, double confidence, double score) {

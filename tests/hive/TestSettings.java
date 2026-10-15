@@ -1,6 +1,8 @@
 package org.firstinspires.ftc.teamcode.hive.tests;
 import org.firstinspires.ftc.teamcode.hive.HiveConfig;
 
+/** Upstream regression fixtures use their ORIGINAL synthetic geometry and tuning.
+ * IntegrationSafetyTest separately exercises the actual new defaults. */
 public final class TestSettings {
     public static void upstreamDefaults() {
         HiveConfig.CAM_H=9.2; HiveConfig.BALL_H=3; HiveConfig.CAM_PITCH_DEG=25;
