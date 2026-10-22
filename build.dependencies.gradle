@@ -1,6 +1,6 @@
 repositories {
     mavenCentral()
-    google() // Needed for androidx
+    google()
     maven { url = 'https://maven.brott.dev/' }
     maven { url = "https://mymaven.bylazar.com/releases" }
     mavenLocal()
@@ -21,5 +21,3 @@ dependencies {
     implementation 'com.pedropathing:telemetry:1.0.0'
     implementation 'com.bylazar:fullpanels:1.0.12'
 }
-
-

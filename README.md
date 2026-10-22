@@ -93,3 +93,5 @@ Desktop tests cannot verify camera accuracy or physical pickup.
 
 Build outputs, APKs, caches and local settings are excluded from Git. The supplied
 FTC debug keystore is for development. Maintenance rules are in `AGENTS.md`.
+
+Source copyright notices are retained in [SOURCE_NOTICES.txt](doc/legal/SOURCE_NOTICES.txt).
