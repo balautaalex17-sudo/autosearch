@@ -1,82 +1,95 @@
-# FTC AutoSearch
+# Hive Ball Search
 
-FTC SDK 12.0 Android Robot Controller project with autonomous Limelight target search and yellow BIOBUZZ pollen detection.
+FTC SDK 12.0 Robot Controller project. **Autonomous -> Hive -> Hive Ball Search**
+is the only enabled TeamCode routine. The old Auto Ball Search implementation,
+Python pipelines, tests and setup guides have been removed. Hive Pinpoint Collect
+remains in source with `@Disabled`, so it is hidden from the Driver Station.
 
-## Hive Vision integration
+## Run Hive Ball Search
 
-The **Hive** Driver Station group adds **Hive Ball Search** and
-**Hive Pinpoint Collect**. These use the Hive v2 neural detector in Limelight
-pipeline **1**, with tracking, distance estimates, intake control, optional
-sensor confirmation and DECODE/Pedro field planning. The starting lens height
-is the measured **27.5 cm from lens to floor**. Measurements are edited in
-`hive/robot/RobotCalibration.java`, then included in a rebuilt APK. Wheel
-directions are confirmed. At the owner's request, the three unknown measurements
-use temporary Hive starting values: **25 degrees tilt**, **7.62 cm ball centre**,
-and **40.64 cm pickup distance**. They are labelled **estimated** on the Driver
-Station and need physical tuning. There is no setup program or saved-settings override.
+1. Install the Hive v2 model and labels in Limelight **pipeline 1**, using
+   [the camera installation and calibration guide](docs/HIVE_INTEGRATION.md).
+2. Build and install the APK separately. Installing the APK does not configure
+   the camera.
+3. Select **Hive Ball Search**. During INIT, A selects yellow/red/blue and the
+   D-pad selects **1..3 collection attempts** (default one).
+4. Start with a healthy camera feed. The robot searches clockwise at **0.45**,
+   stops for a candidate, confirms it over three frames, approaches at up to **0.25**, and runs
+   the intake. The normal hunt budget is **20 seconds**. Camera failure, B or
+   Driver Station STOP ends the run. **SAVED RUN** then shows a fixed, scrollable
+   timeline of the entire run until the next INIT: one row for each second.
+   Exactly 5 seconds gives 5 rows; exactly 10 gives 10. A partial final second
+   is included and marked. These are recorded commands, not measured movement.
+   Ball actions include the detected colour and confirmation progress, for example
+   **Yellow ball candidate 1/3**, **candidate 2/3**, and **confirmed 3/3, drive toward it**.
+   Losing a candidate says **count reset 0/3**. Changes stay in order within each
+   second, including a reset followed by a new 1/3. Search rows name the requested colour.
 
-Select **Autonomous -> Hive Ball Search** for the full camera search and intake
-sequence. With fresh Limelight neural detector frames from pipeline **1**, it
-searches clockwise at **0.45**, confirms a ball over three camera frames,
-steers and approaches at up to **0.25**, and runs the intake for collection.
-During INIT, A selects yellow/red/blue and D-pad chooses **1..3 attempts**
-(default one). The normal hunt budget is **20 seconds**, with a bounded search
-sweep. Camera failure, B or Driver Station STOP ends the run. Without an intake
-sensor, completion is an attempt, not proof that a ball entered. The separate
-three-second movement test has been removed.
+A missed candidate frame keeps the wheels and intake stopped for **0.5 seconds
+after the last fresh candidate detection**. Three new confirming frames allow
+approach; otherwise search resumes when that hold expires. Pauses do not count
+toward the estimated search rotation. Camera faults and STOP still halt the run.
 
-Start with [the Hive installation and calibration guide](docs/HIVE_INTEGRATION.md).
-It includes the verified model downloader, all included APIs and test commands.
-The original Python search below uses pipeline **0**.
+Without an intake sensor, a completed attempt does not prove a collected ball.
 
-## Active autonomous behavior
+## Robot configuration and DECODE cross-check
 
-Select **Autonomous -> Auto_BALL_SEARCH** on the Driver Station.
+Calibration lives in `TeamCode/src/main/java/org/firstinspires/ftc/teamcode/hive/robot/RobotCalibration.java`.
+Lens-to-floor height is measured at **27.5 cm**. Tilt **25 degrees**, ball centre
+height **7.62 cm**, and pickup distance **40.64 cm** are temporary estimates,
+labelled as such on the Driver Station. Edit calibration and rebuild to change it.
 
-- With a usable target: drive forward at power `0.25`, steering with `tx * 0.0015`, clamped to `-0.4..0.4`.
-- Without a usable target: search clockwise, commanding both left motors `+0.45` and both right motors `-0.45`.
-- Both right motors use `REVERSE`, matching the left motors and this robot's reported mounting.
-- A usable result requires pipeline 0, a valid target, receipt age `0..200 ms`, finite angles and a confirmed version 2 packet from `yellow_pollen.py`. Older detector packets are rejected.
-- Normal exit stops the motors and Limelight.
+Checked against the owner's working local `../DECODE/DECODE/TeamCode/src/main/java/org/firstinspires/ftc/teamcode/TeleOp`
+and `pedroPathing/Constants.java` on 2026-10-22:
 
-There is no automatic distance/area stop in the active autonomous OpMode. Verify wheel directions with the wheels raised before driving. Local tests do not prove physical movement or camera detection accuracy.
+- Drive names match: `leftfront`, `rightfront`, `leftrear`, `rightrear`.
+- Intake matches `IntakeV3Hardware`: `motor_intake`, FORWARD direction, BRAKE.
+- The retained Pedro factory matches DECODE's tuning and Pinpoint offsets
+  (-7.36 / 1.276 inches), pod type, encoder directions and `pinpoint` name.
+  Its power cap is reduced from 1.0 to 0.3. This field mode is disabled.
+- Hive uses **left REVERSE, right FORWARD**, matching the working DECODE TeleOp.
+  The previous all-REVERSE setup inverted the right pair relative to that
+  reference. With the photographed turn command, this produced forward effort
+  in the reference command model. The current build is labelled **Hive v10
+  candidate counts 2026-10-22** and preserves that direction fix.
+- DECODE also operates `carrot`, `stanga` and `dreapta` collection servos.
+  Hive runs the intake motor only; it does not reproduce that servo sequence.
 
-## Camera installation
+This is a source comparison, not proof of physical collection. The separate
+DECODE checkout and old archive copies are not inputs to this project's build.
 
-The Android APK and Limelight Python pipeline are installed separately. Building or installing the APK does not configure the camera.
+## Build and verification
 
-- Required active detector: [`vision/yellow_pollen.py`](vision/yellow_pollen.py). Install it as Python/SnapScript in **pipeline 0**, following [`vision/YELLOW_POLLEN.md`](vision/YELLOW_POLLEN.md). The Driver Station identifies this integration as `yellow_pollen.py v2`.
-- Earlier detector, retained for reference: [`vision/pollen_pipeline.py`](vision/pollen_pipeline.py), documented in [`vision/POLLEN_SETUP.md`](vision/POLLEN_SETUP.md). Its version 1 packets cannot trigger approach in this APK.
-
-The fresh detector has local pixel-test coverage; its documentation records that it has not yet been uploaded to the camera. Field tuning and validation remain necessary.
-
-## Build
-
-Open the project in Android Studio. Install Android SDK platform 35 and use JDK 17. Set your local Android SDK path through Android Studio or an untracked `local.properties` file.
+Use JDK 17 and Android SDK platform 35. Configure the SDK through Android Studio
+or an untracked `local.properties` file.
 
 ```powershell
+.\tests\hive\Run-Tests.ps1
 .\gradlew.bat :TeamCode:assembleDebug --console=plain --no-configuration-cache
 ```
 
-APK output: `TeamCode/build/outputs/apk/debug/TeamCode-debug.apk`.
+The test runner defaults to Android Studio's bundled JDK; pass `-JavaHome` if
+needed. It uses cached FTC12/Pedro dependencies, Android SDK 35 and disposable
+camera/motor fixtures, with no robot connection. On a fresh checkout, build
+first to populate the dependency cache.
 
-## Tests
+APK: `TeamCode/build/outputs/apk/debug/TeamCode-debug.apk`.
 
-```powershell
-python -m unittest discover -s tests/ball-search -p 'test_*.py'
-.\tests\ball-search\Run-Tests.ps1 -PythonExe 'C:\path\to\python.exe'
-```
-
-Python tests require NumPy and OpenCV. Java/reference tests currently depend on the original FTC12 reference files at the Windows paths configured in `Check-Ftc12Reference.ps1` and `Run-Tests.ps1`, the local FTC12 Gradle cache and Android SDK. Those external reference files are not included here. Pass `-JavaHome` to the Java runner if your JDK is installed elsewhere.
+After installation, confirm that only **Hive Ball Search** appears among this
+project's TeamCode routines. Check the live pipeline 1 feed, raised-wheel
+motor directions and one controlled approach/intake attempt in clear space.
+Desktop tests cannot verify camera accuracy or physical pickup.
 
 ## Project layout
 
-- `TeamCode/src/main/java/org/firstinspires/ftc/teamcode/Auto/Auto_BALL_SEARCH.java`: active autonomous control.
-- `TeamCode/src/main/java/org/firstinspires/ftc/teamcode/Hardware/`: drivetrain, Limelight wrapper and pollen evidence validation.
-- `vision/`: Limelight Python detectors, setup guides and local verification records.
-- `tests/ball-search/`: local behavior and image-processing tests.
-- `FtcRobotController/`, `gradle/`, Gradle scripts: Android application and build tooling.
+- `TeamCode/src/main/java/org/firstinspires/ftc/teamcode/hive/`: Hive detection,
+  tracking, search, collection and reusable helpers.
+- `TeamCode/src/main/java/org/firstinspires/ftc/teamcode/Hardware/DrivetrainHardware.java`:
+  shared drivetrain used by Hive.
+- `vision/hive-v2/`: pinned camera model downloader.
+- `tests/hive/`: Hive desktop behavior and safety checks.
+- `docs/HIVE_INTEGRATION.md`: camera installation, calibration and API guide.
+- `FtcRobotController/`, `gradle/`: application and build tooling.
 
-Older webcam/LB assistance classes remain as historical source. [`BALL_SEARCH_SETUP.md`](BALL_SEARCH_SETUP.md) and [`BALL_SEARCH_REVIEW.md`](BALL_SEARCH_REVIEW.md) describe that older prototype, not the active autonomous flow. Project maintenance rules are in [`AGENTS.md`](AGENTS.md).
-
-Build output, APKs, caches and local settings are excluded from Git. The supplied FTC debug keystore is retained because the Android build uses it; do not use it as a production signing key.
+Build outputs, APKs, caches and local settings are excluded from Git. The supplied
+FTC debug keystore is for development. Maintenance rules are in `AGENTS.md`.

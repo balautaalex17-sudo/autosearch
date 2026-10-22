@@ -76,6 +76,7 @@ public final class HiveConfig {
     public static long   LOCK_LOST_MS      = 300;  // drop the lock if it isn't matched for this long
     public static int    CONFIRM_FRAMES    = 3;    // require the same ball N CONSECUTIVE frames before adopting; 0 = off
     public static double CONFIRM_GATE_DEG  = 12.0; // max angular jump between confirming frames, deg
+    public static long   CANDIDATE_LOST_HOLD_MS = 500; // stay stopped across brief candidate detection gaps
 
     /* ---------------- chase tuning (controller + follower + wrapper) -------- */
 

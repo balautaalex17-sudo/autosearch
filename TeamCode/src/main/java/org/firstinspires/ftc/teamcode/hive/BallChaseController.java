@@ -10,6 +10,8 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
+import java.util.Locale;
+import java.util.function.LongSupplier;
 
 public class BallChaseController {
 
@@ -22,9 +24,15 @@ public class BallChaseController {
     private final BallTracker tracker;
     private final DcMotor lf, rf, lb, rb;
     private final DcMotor intake;                         // may be null
+    private final LongSupplier clock;
 
     private State state = State.IDLE;
     private String stopReason = "Not started";
+    private String lastMovement = "No movement commanded";
+    private String lastMovingWheels = "none";
+    private String targetAtLastMovement = "none";
+    private String decisionReason = "Not started";
+    private double commandedForward, commandedStrafe, commandedTurn;
     private int pickups = 0;
     private int confirmedPickups = 0;
     private final ElapsedTime total = new ElapsedTime();
@@ -36,25 +44,32 @@ public class BallChaseController {
     private final ElapsedTime pickupTimer = new ElapsedTime();
     private double lastSeenDist = Double.MAX_VALUE;
 
-    private final ElapsedTime searchClock = new ElapsedTime();  // sweep-cap bookkeeping
+    private long searchAt, candidateAt, candidateFrame;
+    private boolean candidateHold;
     private double searchSwept = 0;                            // dead-reckoned rotation while searching
     private boolean searchingWas = false;                      // was the LAST drive a search turn?
 
     public BallChaseController(BallTracker tracker, DcMotor lf, DcMotor rf,
                                DcMotor lb, DcMotor rb, DcMotor intakeOrNull) {
+        this(tracker,lf,rf,lb,rb,intakeOrNull,System::nanoTime);
+    }
+
+    /** Injectable clock for candidate-stop and search-duration tests without a robot. */
+    public BallChaseController(BallTracker tracker, DcMotor lf, DcMotor rf,
+                               DcMotor lb, DcMotor rb, DcMotor intakeOrNull, LongSupplier clock) {
         this.tracker = tracker;
         this.lf = lf; this.rf = rf; this.lb = lb; this.rb = rb;
         this.intake = intakeOrNull;
+        this.clock = clock;
     }
 
-    /** Current robot directions (all REVERSE, per the corrected AutoSearch). Call once
-     *  in your OpMode init unless a flipped gearbox changes the wiring. */
+    /** Match the owner's working DECODE TeleOp: left REVERSE, right FORWARD. */
     public static void configureMecanumDirections(DcMotor lf, DcMotor rf,
                                                   DcMotor lb, DcMotor rb) {
         lf.setDirection(DcMotorSimple.Direction.REVERSE);
         lb.setDirection(DcMotorSimple.Direction.REVERSE);
-        rf.setDirection(DcMotorSimple.Direction.REVERSE);
-        rb.setDirection(DcMotorSimple.Direction.REVERSE);
+        rf.setDirection(DcMotorSimple.Direction.FORWARD);
+        rb.setDirection(DcMotorSimple.Direction.FORWARD);
     }
 
     /* ---------------- public API ---------------- */
@@ -65,6 +80,13 @@ public class BallChaseController {
     public int getFailedPickups()     { return failedPickups; }
     public State getState()           { return state; }
     public String getStopReason()     { return stopReason; }
+    public String getDecisionReason() { return decisionReason; }
+    public double getCommandedForward() { return commandedForward; }
+    public double getCommandedStrafe() { return commandedStrafe; }
+    public double getCommandedTurn() { return commandedTurn; }
+    public String getLastMovement() { return lastMovement; }
+    public String getLastMovingWheels() { return lastMovingWheels; }
+    public String getTargetAtLastMovement() { return targetAtLastMovement; }
     public boolean isDone()           { return state == State.DONE; }
     public boolean isActive()         { return state != State.IDLE && state != State.DONE; }
 
@@ -76,6 +98,11 @@ public class BallChaseController {
     /** Begin a fresh hunt: reset pickups and the target lock. */
     public void start() {
         stopReason = "Running";
+        lastMovement = "No movement commanded";
+        lastMovingWheels = "none";
+        targetAtLastMovement = "none";
+        decisionReason = "Waiting for first control update";
+        commandedForward = commandedStrafe = commandedTurn = 0;
         pickups = 0;
         confirmedPickups = 0;
         lastSeenDist = Double.MAX_VALUE;
@@ -85,27 +112,38 @@ public class BallChaseController {
         tracker.reset();
         searchSwept = 0;
         searchingWas = false;
+        candidateHold = false;
         state = State.SEARCHING;
     }
 
     /** Stop everything: motors zeroed, intake off, back to IDLE. */
     public void abort() {
         if (isActive()) stopReason = "Stopped by caller";
-        drive(0, 0, 0);
+        drive("Stop requested; zero outputs", 0, 0, 0);
         setIntake(0);
         tracker.reset();
+        searchingWas = false;
+        candidateHold = false;
         state = State.IDLE;
     }
 
     private void finish(String reason) {
         abort();
         stopReason = reason;
+        decisionReason = reason;
         state = State.DONE;
     }
 
     /** Drive the state machine one step. Call every loop while active. */
     public void update() {
         if (!isActive()) return;
+        long now=clock.getAsLong();
+        // Charge only the preceding search command, before any candidate hold can return.
+        if (searchingWas) {
+            double dt=Math.max(0,Math.min((now-searchAt)/1e9,0.1));
+            searchSwept+=HiveConfig.SEARCH_TURN*HiveConfig.TURN_RATE_RAD_PER_POWER_SEC*dt;
+        }
+        searchingWas=false;
         if (pickConfirm != null) pickConfirm.sample();
 
         if (!HiveConfig.driveGeometryValid()) {
@@ -116,7 +154,7 @@ public class BallChaseController {
         }
         BallTracker.Sighting s = tracker.update();
         if (!tracker.isSourceHealthy()) { finish("Camera fault"); return; }
-        if (s != null && !Double.isFinite(s.distIn)) { drive(0, 0, 0); setIntake(0); return; }
+        if (s != null && !Double.isFinite(s.distIn)) { drive("Hold: invalid target range", 0, 0, 0); setIntake(0); return; }
 
         if (state == State.PICKUP) {
             doPickup();
@@ -124,11 +162,27 @@ public class BallChaseController {
         }
 
         if (s == null) {
-            if (tracker.getConfirmStreak() > 0) { drive(0, 0, 0); setIntake(0); return; }
+            if (tracker.getConfirmStreak() > 0) {
+                if (!candidateHold || tracker.getFrame()!=candidateFrame) {
+                    candidateAt=now;
+                    candidateFrame=tracker.getFrame();
+                }
+                candidateHold=true;
+                drive("Hold: confirming target on distinct frames", 0, 0, 0);
+                setIntake(0);
+                return;
+            }
+            if (candidateHold && (now-candidateAt)/1e6 < HiveConfig.CANDIDATE_LOST_HOLD_MS) {
+                drive("Hold: candidate briefly lost; stay stopped and recheck", 0, 0, 0);
+                setIntake(0);
+                return;
+            }
+            candidateHold=false;
             noTarget();
             return;
         }
 
+        candidateHold=false;
         searchSwept = 0;        // something is visible: a fresh sweep starts if it vanishes again
         searchingWas = false;
 
@@ -147,24 +201,24 @@ public class BallChaseController {
                 if (lastSeen.milliseconds() < HiveConfig.COAST_MS) {
                     state = State.COASTING;
                     setIntake(HiveConfig.INTAKE_POWER);
-                    drive(HiveConfig.COAST_POWER, 0, 0);
+                    drive("Coast: close target lost briefly", HiveConfig.COAST_POWER, 0, 0);
                     return;
                 }
                 state = State.PICKUP;
                 pickupTimer.reset();
-                drive(0, 0, 0);
+                drive("Pickup: close-target coast ended", 0, 0, 0);
                 return;
             }
             // A predicted turn uses the last-known angle, which goes STALE while
             // the ball is missing - after PREDICT_TURN_MS of no real sighting,
             // hold position instead of creeping toward an old angle.
             if (lastSeen.milliseconds() > HiveConfig.PREDICT_TURN_MS) {
-                drive(0, 0, 0);
+                drive("Hold: predicted target too old to turn", 0, 0, 0);
                 return;
             }
             double turn = Range.clip(tx * HiveConfig.TURN_KP, -HiveConfig.MAX_TURN, HiveConfig.MAX_TURN);
             if (Math.abs(tx) >= HiveConfig.AIM_TOL_DEG && Math.abs(turn) < HiveConfig.MIN_TURN) turn = Math.copySign(HiveConfig.MIN_TURN, tx);
-            drive(0, 0, turn);
+            drive("Turn only: predicted target; no forward chase", 0, 0, turn);
             return;
         }
 
@@ -174,7 +228,7 @@ public class BallChaseController {
         if (s.distIn <= HiveConfig.STOP_DIST && aimed) {
             state = State.PICKUP;
             pickupTimer.reset();
-            drive(0, 0, 0);
+            drive("Pickup: estimated range reached and aligned", 0, 0, 0);
             return;
         }
         double turn = Range.clip(tx * HiveConfig.TURN_KP, -HiveConfig.MAX_TURN, HiveConfig.MAX_TURN);
@@ -188,7 +242,8 @@ public class BallChaseController {
 
         state = State.CHASING;
         setIntake(HiveConfig.INTAKE_POWER);
-        drive(fwd, 0, turn);
+        drive(fwd > 0 ? "Approach: target beyond pickup range and inside drive angle"
+                : "Turn only: target outside drive angle or already close", fwd, 0, turn);
     }
 
     public void addTelemetry(Telemetry t) {
@@ -197,6 +252,10 @@ public class BallChaseController {
                   maxPickups > 0 ? Integer.toString(maxPickups) : "unlimited",
                   failedPickups);
         t.addData("sensor-confirmed pickups", confirmedPickups);
+        addDriveTelemetry(t);
+        t.addData("last movement", lastMovement);
+        t.addData("last moving wheels LF/RF/LB/RB", lastMovingWheels);
+        t.addData("target at last movement", targetAtLastMovement);
         if (s != null) {
             t.addData("chase target", "tx=%+.1f ty=%+.1f dist=%.1f in cls=%d conf=%.2f%s",
                     s.txDeg, s.tyDeg, s.distIn, s.classId, s.confidence,
@@ -206,10 +265,15 @@ public class BallChaseController {
         }
     }
 
+    private void addDriveTelemetry(Telemetry t) {
+        t.addData("drive now LF/RF/LB/RB", "%+.2f / %+.2f / %+.2f / %+.2f",
+                lf.getPower(), rf.getPower(), lb.getPower(), rb.getPower());
+    }
+
     /* ---------------- states ---------------- */
 
     private void doPickup() {
-        drive(0, 0, 0);
+        drive("Pickup: wheels held; intake dwell / sensor check", 0, 0, 0);
         setIntake(HiveConfig.INTAKE_POWER);
         if (pickupTimer.milliseconds() < HiveConfig.PICKUP_DWELL_MS) return;
 
@@ -246,11 +310,11 @@ public class BallChaseController {
             if (lastSeen.milliseconds() < HiveConfig.COAST_MS) {
                 state = State.COASTING;
                 setIntake(HiveConfig.INTAKE_POWER);
-                drive(HiveConfig.COAST_POWER, 0, 0);   // ball went under the intake: keep going straight
+                drive("Coast: close target lost briefly", HiveConfig.COAST_POWER, 0, 0);
             } else {
                 state = State.PICKUP;
                 pickupTimer.reset();
-                drive(0, 0, 0);
+                drive("Pickup: close-target coast ended", 0, 0, 0);
             }
             return;
         }
@@ -264,25 +328,25 @@ public class BallChaseController {
      *  instead of spinning until the opmode is stopped. Only time actually
      *  spent turning counts (a pickup dwell or chase gap doesn't consume sweep). */
     private void searchTurn() {
-        if (searchingWas) {
-            double dt = Math.min(searchClock.seconds(), 0.1);
-            searchSwept += HiveConfig.SEARCH_TURN * HiveConfig.TURN_RATE_RAD_PER_POWER_SEC * dt;
-            if (searchSwept >= Math.toRadians(HiveConfig.SEARCH_SWEEP_DEG)) {
-                finish("Search sweep finished without a target");
-                return;
-            }
+        if (searchSwept >= Math.toRadians(HiveConfig.SEARCH_SWEEP_DEG)) {
+            finish("Search sweep finished without a target");
+            return;
         }
-        searchClock.reset();
+        searchAt=clock.getAsLong();
         searchingWas = true;
         setIntake(0);
-        drive(0, 0, HiveConfig.SEARCH_TURN);
+        drive("Search: no confirmed target; rotate right", 0, 0, HiveConfig.SEARCH_TURN);
     }
 
     /* ---------------- helpers ---------------- */
 
     /** Mecanum: fwd + = forward, strafe + = right, turn + = clockwise. Normalized. */
-    private void drive(double fwd, double strafe, double turn) {
+    private void drive(String reason, double fwd, double strafe, double turn) {
         if (!Double.isFinite(fwd) || !Double.isFinite(strafe) || !Double.isFinite(turn)) { fwd = strafe = turn = 0; }
+        decisionReason = reason;
+        commandedForward = fwd;
+        commandedStrafe = strafe;
+        commandedTurn = turn;
         double pLf = fwd + strafe + turn;
         double pRf = fwd - strafe - turn;
         double pLb = fwd - strafe + turn;
@@ -295,6 +359,18 @@ public class BallChaseController {
         rf.setPower(pRf * scale);
         lb.setPower(pLb * scale);
         rb.setPower(pRb * scale);
+        // Keep the last nonzero decision when finish()/abort() zeroes the motors.
+        if (peak * scale > 0) {
+            lastMovement = String.format(Locale.US, "%s: %s | forward=%+.2f strafe=%+.2f turn=%+.2f",
+                    state, reason, fwd, strafe, turn);
+            lastMovingWheels = String.format(Locale.US, "%+.2f / %+.2f / %+.2f / %+.2f",
+                    pLf * scale, pRf * scale, pLb * scale, pRb * scale);
+            BallTracker.Sighting s = tracker.getLast();
+            targetAtLastMovement = s == null ? "No target in this frame"
+                    : String.format(Locale.US, "tx=%+.1f ty=%+.1f range=%.1f cm cls=%d conf=%.2f%s",
+                            s.txDeg, s.tyDeg, s.distIn * 2.54, s.classId, s.confidence,
+                            s.predicted ? " (predicted)" : "");
+        }
     }
 
     private void setIntake(double power) {

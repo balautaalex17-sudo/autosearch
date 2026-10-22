@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-public class BallChaseFollower {
+public class        BallChaseFollower {
 
     public enum State { IDLE, SCAN, TRAVEL, TURN, CHASE, PICKUP, DONE }
 

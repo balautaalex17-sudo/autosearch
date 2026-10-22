@@ -93,14 +93,13 @@ public class MecanumWrangler extends BallWrangler {
         lastDrive.reset();
     }
 
-    /** Current robot directions (all REVERSE, per the corrected AutoSearch). Call once
-     *  in your OpMode init unless a flipped gearbox changes the wiring. */
+    /** Match the owner's working DECODE TeleOp: left REVERSE, right FORWARD. */
     public static void configureMecanumDirections(DcMotor lf, DcMotor rf,
                                                    DcMotor lb, DcMotor rb) {
         lf.setDirection(DcMotorSimple.Direction.REVERSE);
         lb.setDirection(DcMotorSimple.Direction.REVERSE);
-        rf.setDirection(DcMotorSimple.Direction.REVERSE);
-        rb.setDirection(DcMotorSimple.Direction.REVERSE);
+        rf.setDirection(DcMotorSimple.Direction.FORWARD);
+        rb.setDirection(DcMotorSimple.Direction.FORWARD);
     }
 
     /* ---------------- localization (optional) ---------------- */

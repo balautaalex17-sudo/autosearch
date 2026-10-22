@@ -19,6 +19,10 @@ public final class LimelightDetectionSource implements BallTracker.DetectionSour
     private long previousFrame = Long.MIN_VALUE, changedAt;
     private boolean healthy;
     private String status = "No camera reading";
+    private double pipeline = Double.NaN, timestamp = Double.NaN, valid = Double.NaN;
+    private String pipelineType = "missing";
+    private int rowCount, rejectedRows;
+    private long distinctFrames, lastObservedFrame = Long.MIN_VALUE;
     private static final String[] LABELS = {"yellow_pollen", "red_nectar", "blue_nectar"};
 
     // SDK12 supplies an empty LLResult before receiving data; it is not a pipeline error.
@@ -32,15 +36,25 @@ public final class LimelightDetectionSource implements BallTracker.DetectionSour
         detections = Collections.emptyList();
         healthy = false;
         frame = 0;
+        pipeline = timestamp = valid = Double.NaN;
+        pipelineType = "missing";
+        rowCount = rejectedRows = 0;
         if (result == null) { status = "No camera reading"; return; }
         try {
             JSONObject raw = new JSONObject(result.toString());
-            double pipeline = number(raw, "pID");
-            double timestamp = number(raw, "ts");
-            double valid = number(raw, "v");
+            pipeline = number(raw, "pID");
+            timestamp = number(raw, "ts");
+            valid = number(raw, "v");
             // SDK12's getter reads "pipelineType"; Limelight also emits documented "pTYPE".
             Object typeValue = raw.has("pTYPE") ? raw.opt("pTYPE") : raw.opt("pipelineType");
             String type = typeValue instanceof String ? (String) typeValue : null;
+            pipelineType = type == null ? "missing" : type;
+            JSONArray rows = raw.optJSONArray("Detector");
+            rowCount = rows == null ? 0 : rows.length();
+            if (Double.isFinite(timestamp) && timestamp > 0) {
+                long observed = Double.doubleToLongBits(timestamp);
+                if (observed != lastObservedFrame) { distinctFrames++; lastObservedFrame = observed; }
+            }
             long age = result.getStaleness();
             if (pipeline != HiveConfig.LIMELIGHT_PIPELINE || !Double.isFinite(pipeline)) {
                 status = "Wrong or missing pipeline"; return;
@@ -63,7 +77,6 @@ public final class LimelightDetectionSource implements BallTracker.DetectionSour
             healthy = true;
             status = "Fresh neural frame";
             if (valid == 0) return;
-            JSONArray rows = raw.optJSONArray("Detector");
             if (rows == null) { healthy = false; status = "Missing detector results"; return; }
             List<BallTracker.RawDet> parsed = new ArrayList<>();
             for (int i = 0; i < rows.length(); i++) {
@@ -80,6 +93,7 @@ public final class LimelightDetectionSource implements BallTracker.DetectionSour
                 if (!LABELS[(int) id].equals(row.optString("class", ""))) continue;
                 parsed.add(new BallTracker.RawDet((int) id, tx, ty, confidence, area));
             }
+            rejectedRows = rows.length() - parsed.size();
             if (parsed.isEmpty() && rows.length() > 0) {
                 healthy = false; status = "All detector rows malformed"; return;
             }
@@ -104,4 +118,28 @@ public final class LimelightDetectionSource implements BallTracker.DetectionSour
         return healthy && age >= 0 && age <= HiveConfig.MAX_STALENESS_MS;
     }
     public String getStatus() { return status; }
+
+    /** Read-only evidence from the result already used by control. Never polls the camera. */
+    public Diagnostics diagnostics() {
+        long age = result == null ? -1 : result.getStaleness();
+        long unchanged = previousFrame == Long.MIN_VALUE ? -1 : (System.nanoTime() - changedAt) / 1_000_000;
+        boolean fresh = healthy && age >= 0 && age <= HiveConfig.MAX_STALENESS_MS;
+        return new Diagnostics(fresh, healthy && !fresh
+                ? "Stale camera frame" : status, pipeline, pipelineType, timestamp, valid,
+                age, unchanged, distinctFrames, rowCount, detections.size(), rejectedRows);
+    }
+
+    public static final class Diagnostics {
+        public final boolean healthy;
+        public final String status, type;
+        public final double pipeline, timestamp, valid;
+        public final long ageMs, unchangedMs, distinctFrames;
+        public final int rows, parsed, rejected;
+        private Diagnostics(boolean healthy, String status, double pipeline, String type, double timestamp,
+                            double valid, long age, long unchanged, long frames, int rows, int parsed, int rejected) {
+            this.healthy=healthy; this.status=status; this.pipeline=pipeline; this.type=type;
+            this.timestamp=timestamp; this.valid=valid; ageMs=age; unchangedMs=unchanged;
+            distinctFrames=frames; this.rows=rows; this.parsed=parsed; this.rejected=rejected;
+        }
+    }
 }

@@ -15,7 +15,10 @@ public final class RobotCalibration {
     public double ballCenterCm = 7.62; // ESTIMATE: upstream 3 inches, floor to ball centre.
     public double pickupDistanceCm = 40.64; // ESTIMATE: upstream 16 inches, horizontal lens to ball.
     public boolean geometryEstimated = true; // Set false only after measuring all three above.
-    public boolean driveVerified = true; // Owner physically checked both directions, 2026-10-15.
+    public boolean driveVerified = true; // Match owner-confirmed working DECODE TeleOp, 2026-10-22.
+    // Diagnostic scale only. Measure straight floor distance / average forward encoder ticks.
+    // Unknown wheel diameter/motor gearing: never invent a centimetre conversion.
+    public double driveCmPerTick = Double.NaN;
 
     // Additional measurements for Hive Pinpoint Collect only.
     public double cameraForwardCm = Double.NaN;

@@ -32,12 +32,12 @@ public class DrivetrainHardware {
         this.leftback = hardwareMap.get(DcMotorEx.class, "leftrear");
         this.rightback = hardwareMap.get(DcMotorEx.class, "rightrear");
 
-        // On this robot, the old right-side direction made +left/-right drive forward.
-        // Reverse the right motors so opposite side powers command rotation in place.
+        // Match the owner's working DECODE TeleOp (confirmed 2026-10-22).
+        // Reversing the right pair as well makes a turn command translate forward.
         leftfront.setDirection(DcMotorSimple.Direction.REVERSE);
-        rightfront.setDirection(DcMotorSimple.Direction.REVERSE);
+        rightfront.setDirection(DcMotorSimple.Direction.FORWARD);
         leftback.setDirection(DcMotorSimple.Direction.REVERSE);
-        rightback.setDirection(DcMotorSimple.Direction.REVERSE);
+        rightback.setDirection(DcMotorSimple.Direction.FORWARD);
 
         leftfront.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         leftback.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);

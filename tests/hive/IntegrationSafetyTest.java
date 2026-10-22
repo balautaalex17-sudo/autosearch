@@ -64,7 +64,7 @@ public final class IntegrationSafetyTest {
         RobotCalibration c = new RobotCalibration();
         check(c.cameraHeightCm==27.5 && c.heightMeasured, "user-measured lens height is the default");
         check(Math.abs(HiveConfig.CAM_H-27.5/2.54)<1e-9, "Hive starts with measured lens height in inches");
-        check(c.driveVerified,"owner's physical wheel check is recorded in code");
+        check(c.driveVerified,"owner-confirmed working DECODE direction mapping is enabled");
         check(c.geometryEstimated && c.cameraPitchDeg==25 && c.ballCenterCm==7.62 && c.pickupDistanceCm==40.64,
                 "owner-requested upstream estimates are explicit and not labelled measured");
         check(c.driveProblem()==null && c.fieldProblem()!=null, "temporary geometry enables direct chase but not field navigation");
@@ -160,8 +160,8 @@ public final class IntegrationSafetyTest {
     static void motorBehavior() throws Exception {
         Rig r=new Rig();
         BallChaseController.configureMecanumDirections(r.lf,r.rf,r.lb,r.rb);
-        check(r.lf.direction==DcMotorSimple.Direction.REVERSE && r.rf.direction==DcMotorSimple.Direction.REVERSE
-                && r.lb.direction==DcMotorSimple.Direction.REVERSE && r.rb.direction==DcMotorSimple.Direction.REVERSE, "current robot direction mapping");
+        check(r.lf.direction==DcMotorSimple.Direction.REVERSE && r.rf.direction==DcMotorSimple.Direction.FORWARD
+                && r.lb.direction==DcMotorSimple.Direction.REVERSE && r.rb.direction==DcMotorSimple.Direction.FORWARD, "working DECODE direction mapping");
         r.source.feed(Collections.emptyList());r.controller.update();
         check(r.lf.power>0 && r.rf.power<0 && r.lb.power>0 && r.rb.power<0, "empty scene searches clockwise");
         r.see(5,-20);check(r.stopped(), "hold during candidate confirmation");

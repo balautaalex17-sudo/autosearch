@@ -173,6 +173,9 @@ public class BallTracker {
         return confirmStreak;
     }
 
+    /** Colour of the candidate being confirmed, or null when there is no candidate. */
+    public Integer getConfirmClass() { return confirmClass; }
+
     /** Frames this tracker currently requires before adopting a target
      *  (per-instance override, else the HiveConfig.CONFIRM_FRAMES default;
      *  0 when confirmation is explicitly disarmed). */

@@ -300,8 +300,8 @@ public class AllTests {
         MockMotor intake = new MockMotor();
         BallChaseController.configureMecanumDirections(lf, rf, lb, rb);
         check(lf.direction == DcMotorSimple.Direction.REVERSE && lb.direction == DcMotorSimple.Direction.REVERSE
-                && rf.direction == DcMotorSimple.Direction.REVERSE && rb.direction == DcMotorSimple.Direction.REVERSE,
-                "configureMecanumDirections: all four REVERSE for current robot");
+                && rf.direction == DcMotorSimple.Direction.FORWARD && rb.direction == DcMotorSimple.Direction.FORWARD,
+                "configureMecanumDirections: left REVERSE/right FORWARD matches working DECODE TeleOp");
         BallChaseController c = new BallChaseController(rig.newTracker(), lf, rf, lb, rb, intake);
         c.setMaxPickups(0);
         check(c.getState() == BallChaseController.State.IDLE && !c.isActive() && !c.isDone(),
