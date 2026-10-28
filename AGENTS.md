@@ -1,35 +1,41 @@
 # Active behavior: Hive Ball Search only
 
-2026-10-28 latest owner request on `alex-main`: one-frame confirmation followed
-by driving toward estimated ball coordinates. The owner explicitly said
-"no use estimates" when asked for camera measurements and Pinpoint verification.
-This supersedes the earlier angle-only following and three-frame restoration
-for the active OpMode. Keep confidence >=0.85; the reusable tracker default is
-three frames, but active coordinate mode explicitly selects one frame.
+2026-10-28 latest owner instruction: implement the complete save-once plan on
+`alex-main`: rotate slowly, accept one easy detection, save its coordinates,
+drive forward to that destination without camera revalidation, stop and finish.
+This supersedes the earlier 85% threshold, 250ms/3in prediction expiry, repeated
+coordinate corrections and arrival hold.
 
-HiveRobot initializes Pinpoint once in INIT using the DECODE pod settings.
-Wait for READY, use a relative origin, and stop on invalid/faulty odometry.
-Camera height stays measured at 27.5cm; tilt 25deg, ball centre 7.62cm and
-camera offsets 0/0cm are ESTIMATES. Do not set pinpointVerified or mark these
-as measured. The disabled absolute-field collector keeps its measured gates.
+Active mode uses `COORD_MIN_CONF=0.50`, one distinct frame, and search turn 0.25.
+Plain library trackers retain MIN_CONF=0.85 and CONFIRM_FRAMES=3; per-instance
+configuration applies the easier settings only to the active coordinate mode.
+Keep selected-colour, valid camera data and plausible floor-projection checks
+before acquisition. Choose the nearest valid projected target in that frame.
 
-Initial clockwise search retains the bounded command-time sweep. One valid
-selected-colour observation is projected onto the ball-height plane. Subsequent
-observations match the target in world coordinates, not stale image angles.
-Pinpoint motion updates relative range/bearing. Forward motion requires a
-bearing inside 15deg, uses at most 0.25, slows near the estimated 16in robot-centre
-standoff and stops there. During healthy missing detections, prediction is
-limited to 250ms OR 3in of travel since the last accepted real observation;
-forward/turn requests are capped at 0.10. These are blind-gap limits, not total
-approach distance. A duplicate camera frame cannot renew the estimate.
-After expiry, stop and wait for real reacquisition without restarting search.
-Keep intake off, wheel cap 0.45, camera-fault shutdown, 20-second budget, B/STOP,
-and the full saved timeline. Plain library construction retains distance/pickup.
+After saving a destination, do not read or require the camera again during
+that run. New images, missing detections, confidence changes, frozen frames and
+camera disconnects cannot replace or erase it. Only live Pinpoint updates its
+relative range/bearing. No 250ms/3in expiry. Before acquisition, camera faults
+still stop search. Pinpoint faults, B, STOP and the 20-second budget always stop.
 
-Camera pipeline 1 should use detector_conf=0.85. The camera was unreachable
-during this work; its last verified setting was 0.50. Java rejects detections
-below 0.85 regardless. Do not claim camera upload, APK installation or physical
-Pinpoint validation from local fixtures/builds.
+Turn toward the saved position; advance only inside 15deg, without strafing or
+reversing. Forward power is 0.07..0.25 as range decreases (the existing 0.07
+friction floor). Stop within the estimated 16in robot-centre standoff and enter
+DONE. Later sightings or noisy distance readings cannot restart motion.
+Keep intake off, wheel cap 0.45 and the full saved timeline. Camera telemetry
+after saving must be labelled as an acquisition snapshot, not fresh evidence.
+
+Initialize Pinpoint once in INIT using DECODE's pod settings; wait for READY.
+The owner explicitly authorized estimates: measured lens height 27.5cm,
+estimated tilt 25deg, ball centre 7.62cm, camera forward/left offsets 0/0cm.
+Do not mark these measured or set pinpointVerified. The disabled absolute-field
+collector keeps its measured-calibration gates. Do not edit the DECODE reference.
+
+Camera pipeline 1 should use detector_conf=0.50. The camera is currently
+unreachable; its last saved verified profile already used 0.50. The offline
+Prepare-Camera-Profile.ps1 copies a user export and changes only that setting.
+Do not claim live camera upload, APK installation or physical verification from
+local fixtures/builds. Current build label: Hive v16 saved target 2026-10-28.
 
 2026-10-22 correction: the owner reported forward pulses while saved telemetry
 requested a pure turn (+left/-right), then identified DECODE/DECODE/TeamCode/src/
@@ -61,10 +67,10 @@ starting values of 25 degrees, 7.62 cm ball centre and 40.64 cm pickup distance,
 with geometryEstimated=true. Never call these measured or physically verified.
 Direct Hive Ball Search is enabled; the disabled absolute-field collector
 remains blocked until measured geometry and field calibration are provided.
-The latest relative-coordinate behavior is specified at the top. Search uses 0.45 power,
+The latest saved-coordinate behavior is specified at the top. Active search uses 0.25 power,
 approach up to 0.25 and wheel commands capped at 0.45. The three-second
 Hive Auto Drive Test and camera-free TeleOp experiment have been removed.
-Live healthy pipeline 1 frames remain required; camera failure ends the hunt.
+Healthy pipeline 1 is required until acquisition; after saving, the active approach uses Pinpoint alone.
 
 Run tests/hive/Run-Tests.ps1 and the SDK12 Android build for changes.
 Preserve left-REVERSE/right-FORWARD motor directions and camera calibration.

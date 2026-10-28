@@ -79,6 +79,7 @@ public class BallTracker {
     }
 
     private final DetectionSource source;
+    private Double minimumConfidence;
     private Set<Integer> allowed = new HashSet<>(CLASSES_RED_BLUE);
 
     private Double lockTx = null, lockTy = null;   // last-known angles of the locked ball
@@ -149,6 +150,18 @@ public class BallTracker {
     public BallTracker requireConfirmation(int frames) {
         this.confirmFrames = frames <= 0 ? -1 : frames;   // 0 = explicit OFF, not "use HiveConfig"
         return this;
+    }
+
+    /** Per-routine cutoff; reusable callers keep HiveConfig.MIN_CONF unless they opt in. */
+    public BallTracker withMinimumConfidence(double confidence) {
+        if (!Double.isFinite(confidence) || confidence < 0 || confidence > 1)
+            throw new IllegalArgumentException("Confidence must be between 0 and 1");
+        minimumConfidence = confidence;
+        return this;
+    }
+
+    public double getMinimumConfidence() {
+        return minimumConfidence == null ? HiveConfig.MIN_CONF : minimumConfidence;
     }
 
     public BallTracker requireConfirmation(int frames, double gateDeg) {
@@ -430,11 +443,11 @@ public class BallTracker {
         resetCandidate();
     }
 
-    private static boolean usable(RawDet d) {
+    private boolean usable(RawDet d) {
         return d != null && d.classId >= 0 && d.classId <= 2
                 && Double.isFinite(d.txDeg) && Math.abs(d.txDeg) < 90
                 && Double.isFinite(d.tyDeg) && Math.abs(d.tyDeg) < 90
-                && Double.isFinite(d.confidence) && d.confidence >= HiveConfig.MIN_CONF && d.confidence <= 1
+                && Double.isFinite(d.confidence) && d.confidence >= getMinimumConfidence() && d.confidence <= 1
                 && Double.isFinite(d.area) && d.area > 0 && d.area <= 100;
     }
 

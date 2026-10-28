@@ -85,12 +85,10 @@ public final class HiveConfig {
     public static double FOLLOW_TURN_KP       = 0.0015;
     public static double FOLLOW_MAX_TURN      = 0.4;
 
-    // Coordinate search: initial tuning values, not physically validated distances/speeds.
-    public static long COORD_PREDICT_MS = 250;
+    // Save-once coordinate search: initial tuning values, not physically validated distances/speeds.
+    public static double COORD_MIN_CONF = 0.50;
+    public static double COORD_SEARCH_TURN = 0.25;
     public static long COORD_POSE_MAX_AGE_MS = 100;
-    public static double COORD_PREDICT_TRAVEL_IN = 3.0;
-    public static double COORD_PREDICT_POWER = 0.10;
-    public static double COORD_MATCH_RADIUS_IN = 12.0;
     public static double COORD_MAX_RANGE_IN = 120.0;
     public static double COORD_STOP_RANGE_IN = 16.0; // estimated robot-centre standoff; no pickup claim
 

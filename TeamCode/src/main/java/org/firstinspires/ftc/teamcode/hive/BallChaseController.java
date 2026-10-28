@@ -81,14 +81,15 @@ public class BallChaseController {
     /** Search for the first ball, then use Downloads-style following with stop on loss. */
     public void setFollowVisibleTarget(boolean enabled) { followVisibleTarget = enabled; }
     public boolean followsVisibleTarget() { return followVisibleTarget; }
-    /** One accepted image anchors a short-lived target; odometry updates its relative bearing/range. */
+    /** Save a destination from one image, then approach it using odometry without camera revalidation. */
     public void setCoordinateTracking(RobotPoseSource source) {
         if (source == null) throw new IllegalArgumentException("Coordinate tracking needs Pinpoint");
         poseSource = source;
         followVisibleTarget = true;
-        tracker.requireConfirmation(1);
+        tracker.requireConfirmation(1).withMinimumConfidence(HiveConfig.COORD_MIN_CONF);
     }
     public boolean tracksCoordinates() { return poseSource != null; }
+    public boolean hasSavedDestination() { return tracksCoordinates() && followedBall; }
     public String getCoordinateTarget() { return coordinateTarget.describe(clock.getAsLong()); }
     public Integer getCoordinateClass() { return coordinateTarget.hasTarget() ? coordinateTarget.colour() : null; }
     public int getConfirmedPickups() { return confirmedPickups; }
@@ -137,17 +138,21 @@ public class BallChaseController {
     /** Stop everything: motors zeroed, intake off, back to IDLE. */
     public void abort() {
         if (isActive()) stopReason = "Stopped by caller";
-        drive("Stop requested; zero outputs", 0, 0, 0);
-        setIntake(0);
-        tracker.reset();
+        stopOutputs();
         coordinateTarget.reset();
-        searchingWas = false;
-        candidateHold = false;
         state = State.IDLE;
     }
 
+    private void stopOutputs() {
+        drive("Stop requested; zero outputs", 0, 0, 0);
+        setIntake(0);
+        tracker.reset();
+        searchingWas = false;
+        candidateHold = false;
+    }
+
     private void finish(String reason) {
-        abort();
+        stopOutputs(); // Keep the destination available for final arrival/fault diagnostics.
         stopReason = reason;
         decisionReason = reason;
         state = State.DONE;
@@ -160,7 +165,7 @@ public class BallChaseController {
         // Charge only the preceding search command, before any candidate hold can return.
         if (searchingWas) {
             double dt=Math.max(0,Math.min((now-searchAt)/1e9,0.1));
-            searchSwept+=HiveConfig.SEARCH_TURN*HiveConfig.TURN_RATE_RAD_PER_POWER_SEC*dt;
+            searchSwept+=Math.abs(commandedTurn)*HiveConfig.TURN_RATE_RAD_PER_POWER_SEC*dt;
         }
         searchingWas=false;
         if (!followVisibleTarget && pickConfirm != null) pickConfirm.sample();
@@ -171,12 +176,12 @@ public class BallChaseController {
         if (HiveConfig.HUNT_BUDGET_SEC > 0 && total.seconds() >= HiveConfig.HUNT_BUDGET_SEC) {
             finish("Hunt time limit reached"); return;
         }
-        BallTracker.Sighting s = tracker.update();
-        if (!tracker.isSourceHealthy()) { finish("Camera fault"); return; }
         if (tracksCoordinates()) {
             followCoordinates();
             return;
         }
+        BallTracker.Sighting s = tracker.update();
+        if (!tracker.isSourceHealthy()) { finish("Camera fault"); return; }
         if (followVisibleTarget) {
             if (s == null && holdForCandidate(now)) {
                 state = State.WAITING;
@@ -291,40 +296,38 @@ public class BallChaseController {
 
     private void followCoordinates() {
         setIntake(0);
+        boolean acquiring = !coordinateTarget.hasTarget();
+        if (acquiring) {
+            tracker.update();
+            if (!tracker.isSourceHealthy()) { finish("Camera fault"); return; }
+        }
         RobotPoseSource.Sample pose = poseSource.read();
         long now = clock.getAsLong(); // read must finish before its age is checked
-        if (!tracker.isSourceHealthy()) { finish("Camera fault"); return; }
-        String fault = coordinateTarget.update(pose, tracker.getGatedDetections(),
-                tracker.getFrame(), tracker.getStalenessMs(), now);
+        if (acquiring && !tracker.isSourceHealthy()) { finish("Camera fault"); return; }
+        String fault = coordinateTarget.update(pose, acquiring ? tracker.getGatedDetections() : null,
+                acquiring ? tracker.getFrame() : 0, acquiring ? tracker.getStalenessMs() : 0, now);
         if (fault != null) { finish(fault); return; }
         if (!coordinateTarget.hasTarget()) {
-            if (!followedBall) { state = State.SEARCHING; searchTurn(); }
-            else {
-                state = State.WAITING;
-                drive("Hold: coordinate estimate expired; wait for a real ball", 0, 0, 0);
-            }
+            state = State.SEARCHING;
+            searchTurn();
             return;
         }
         followedBall = true;
         double distance = coordinateTarget.range;
         double bearing = coordinateTarget.bearingDeg;
         if (distance <= HiveConfig.COORD_STOP_RANGE_IN) {
-            state = State.WAITING;
-            drive("Hold: estimated stopping distance reached", 0, 0, 0);
+            finish("Estimated target reached");
             return;
         }
         double turn = Range.clip(bearing * HiveConfig.FOLLOW_TURN_KP,
                 -HiveConfig.FOLLOW_MAX_TURN, HiveConfig.FOLLOW_MAX_TURN);
         if (Math.abs(bearing) < HiveConfig.AIM_TOL_DEG) turn = 0;
         else if (Math.abs(turn) < HiveConfig.MIN_TURN) turn = Math.copySign(HiveConfig.MIN_TURN, bearing);
-        double cap = coordinateTarget.visible ? HiveConfig.FOLLOW_FORWARD_POWER : HiveConfig.COORD_PREDICT_POWER;
         double forward = Math.abs(bearing) < HiveConfig.DRIVE_MIN_TX
-                ? Range.clip((distance - HiveConfig.COORD_STOP_RANGE_IN) * HiveConfig.DRIVE_KP, 0, cap) : 0;
-        // During a camera gap, both translation and steering use reduced power.
-        if (!coordinateTarget.visible) turn = Range.clip(turn, -cap, cap);
+                ? Range.clip((distance - HiveConfig.COORD_STOP_RANGE_IN) * HiveConfig.DRIVE_KP,
+                        HiveConfig.MIN_FWD, HiveConfig.FOLLOW_FORWARD_POWER) : 0;
         state = State.CHASING;
-        drive(coordinateTarget.visible ? "Coordinate: seen ball; approach estimated position"
-                : "Coordinate: predicted ball; short slow approach", forward, 0, turn);
+        drive("Coordinate: saved destination; approach without camera revalidation", forward, 0, turn);
     }
 
     /** Both drive modes pause while confirming a candidate instead of rotating past it. */
@@ -432,7 +435,8 @@ public class BallChaseController {
         searchAt=clock.getAsLong();
         searchingWas = true;
         setIntake(0);
-        drive("Search: no confirmed target; rotate right", 0, 0, HiveConfig.SEARCH_TURN);
+        drive("Search: no confirmed target; rotate right", 0, 0,
+                tracksCoordinates() ? HiveConfig.COORD_SEARCH_TURN : HiveConfig.SEARCH_TURN);
     }
 
     /* ---------------- helpers ---------------- */

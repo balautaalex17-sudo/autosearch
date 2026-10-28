@@ -67,7 +67,7 @@ public final class HiveRobot implements AutoCloseable {
     /** Called once in INIT, before START, while every motor is stopped. */
     public void initCoordinateTracking(HardwareMap map) {
         if (coordinatePose == null) coordinatePose = new PinpointPoseSource(map);
-        tracker.requireConfirmation(1);
+        tracker.requireConfirmation(1).withMinimumConfidence(HiveConfig.COORD_MIN_CONF);
     }
 
     public String coordinateProblem() {

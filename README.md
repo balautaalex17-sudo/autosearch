@@ -6,9 +6,9 @@ Python pipelines, tests and setup guides have been removed. Hive Pinpoint Collec
 remains in source with `@Disabled`, so it is hidden from the Driver Station.
 
 Branch **`alex-main`** searches clockwise, accepts a selected ball from **one
-valid frame at 85% confidence**, then approaches its estimated position.
-Pinpoint tracks robot motion so brief camera gaps do not immediately lose the
-target. The robot slows and stops near the estimated ball. Intake stays off;
+valid frame at 50% confidence**, then approaches its estimated position.
+Pinpoint tracks robot motion toward a destination saved once. The camera is no
+longer read after acquisition. Arrival stops and finishes the run. Intake stays off;
 this mode does not collect or count pickups.
 
 ## Run Hive Ball Search
@@ -21,33 +21,32 @@ this mode does not collect or count pickups.
    Keep the robot still during INIT while Pinpoint resets/calibrates and wait for READY.
    A selects yellow/red/blue (default yellow).
 4. Start with a healthy camera feed and READY Pinpoint. Before the first accepted ball, the robot
-   searches clockwise: left wheels **+0.45**, right wheels **-0.45**.
+   searches clockwise: left wheels **+0.25**, right wheels **-0.25**.
    One frame accepts a valid coordinate target. It turns toward that position,
    drives when the bearing is within **15 degrees**, and uses forward power up
-   to **0.25**, slowing to zero at an estimated **16 inches / 40.64cm from robot centre**.
+   to **0.25**, slowing to the existing **0.07** friction floor, then stopping at
+   an estimated **16 inches / 40.64cm from robot centre**. Arrival finishes the run.
    Turning uses clockwise bearing * 0.0015, a 0.08 minimum outside 5 degrees,
    and a 0.4 maximum. The shared wheel cap remains **0.45**.
    An empty initial search ends at the existing estimated 360-degree sweep
-   budget, about 4 seconds of commanded turning. This is not measured rotation.
-   The normal whole-run budget is **20 seconds**. Camera failure, B or
-   Driver Station STOP ends the run. **SAVED RUN** then shows a fixed, scrollable
+   budget, about 7.2 seconds of commanded turning. This is not measured rotation.
+   The normal whole-run budget is **20 seconds**. Pinpoint failure, B or
+   Driver Station STOP ends the run. Camera failure stops search before acquisition. **SAVED RUN** then shows a fixed, scrollable
    timeline of the entire run until the next INIT: one row for each second.
    Exactly 5 seconds gives 5 rows; exactly 10 gives 10. A partial final second
    is included and marked. These are recorded commands, not measured movement.
-   Actions name the colour and distinguish real observations, temporary
-   predictions, expired estimates and the estimated stopping distance.
+   Actions identify the selected colour, saving its position, turning/advancing
+   toward it and arrival. The destination cannot restart after completion.
 
-During a healthy camera gap, the robot can continue toward the remembered
-coordinate with forward/turn requests capped at **0.10**, for at most **250ms
-or 3 inches / 7.62cm of travel since the last real observation**, whichever comes
-first. These limits apply to blind travel, not the whole approach. New accepted
-observations refresh them; re-reading the same image does not. After expiry it
-stops and waits without restarting search. Camera or Pinpoint faults end the
-run and require a new INIT/START. Projection rejects above-horizon rays and
-targets farther than 120 inches; the same-colour world-position match gate is 12 inches.
+The destination is **saved once**. Further images cannot correct it, replace it
+or erase it. There is **no camera-loss time/distance limit** after acquisition.
+The camera is no longer polled by the routine; Pinpoint alone guides the approach.
+Projection still rejects invalid rays and targets farther than 120 inches.
+A false detection or a ball that rolls away can therefore produce a wrong
+endpoint. Camera geometry and Pinpoint remain estimates requiring a physical check.
 
 The reusable distance-based controller and disabled Pinpoint planner retain
-their original pickup behavior and three-frame default. HiveRobot explicitly
+their original pickup behavior, 85% confidence and three-frame default. HiveRobot explicitly
 selects one-frame coordinate tracking for this branch's enabled OpMode.
 
 ## Robot configuration and DECODE cross-check
@@ -71,7 +70,7 @@ and `pedroPathing/Constants.java` on 2026-10-22:
   (-7.36 / 1.276 inches), pod type, encoder directions and `pinpoint` name.
   Its power cap is reduced from 1.0 to 0.3. This field mode is disabled.
 - Hive uses **left REVERSE, right FORWARD**, matching the working DECODE TeleOp.
-  The current build is labelled **Hive v15 coordinate search 2026-10-28**.
+  The current build is labelled **Hive v16 saved target 2026-10-28**.
 - Active coordinate tracking uses the same DECODE Pinpoint pod offsets,
   resolution and encoder directions, without enabling the Pedro path planner.
 - DECODE also operates `carrot`, `stanga` and `dreapta` collection servos.
@@ -100,8 +99,9 @@ APK: `TeamCode/build/outputs/apk/debug/TeamCode-debug.apk`.
 After installation, confirm that only **Hive Ball Search** appears among this
 project's TeamCode routines. Check the live pipeline 1 feed, raised-wheel
 motor directions and Pinpoint forward/left/rotation signs, then a slow approach
-in clear space. Briefly hide the ball and verify slow prediction followed by a
-stop on a prolonged loss; confirm it stops near the estimated standoff.
+in clear space. Hide the ball after acquisition and verify that it continues
+to the saved position, slows, finishes and stays stopped. Confirm B/STOP and
+Pinpoint-fault shutdown, and compare the actual stopping point to the estimated standoff.
 Desktop tests cannot verify camera accuracy, physical stopping distance or pickup.
 
 ## Project layout
