@@ -16,11 +16,12 @@ import java.util.Set;
 import java.util.ArrayList;
 import java.util.List;
 import org.firstinspires.ftc.teamcode.hive.HiveDiagnostics;
+import org.firstinspires.ftc.teamcode.hive.HiveConfig;
 
 /** Runs actual HiveAuto, HiveRobot, camera parser, tracker, chase controller and motor mapping. */
 public final class HiveAutoBehaviorTest {
     static int checks;
-    enum Scenario { COLLECT, NO_GAMEPAD, DISCONNECTED, WRONG_PIPELINE, LOSS, STALE, FROZEN, EMPTY, LOW_CONF, WRONG_COLOUR, INIT_STOP, B, STOP, ERROR }
+    enum Scenario { FOLLOW, NO_GAMEPAD, BALL_LOSS, TIMEOUT, DISCONNECTED, WRONG_PIPELINE, LOSS, STALE, FROZEN, EMPTY, LOW_CONF, WRONG_COLOUR, INIT_STOP, B, STOP, ERROR }
     static class Result extends LLResult {
         final long age;
         Result(JSONObject json,long age) { super(json); this.age=age; }
@@ -37,18 +38,19 @@ public final class HiveAutoBehaviorTest {
         @Override public LLResult getLatestResult() {
             check(isConnected() && !stopped,"Only read live camera during hunt");
             int i=LinearOpMode.index;
+            boolean visible=i>=2 && scenario!=Scenario.EMPTY && !(scenario==Scenario.BALL_LOSS && i>=9 && i<13);
             try {
                 JSONObject raw=new JSONObject().put("pID",scenario==Scenario.WRONG_PIPELINE?0:1)
                         .put("pTYPE","pipe_neuralDetector").put("ts",scenario==Scenario.FROZEN&&i>=9?109:100+i)
-                        .put("v",i>=2&&scenario!=Scenario.EMPTY?1:0).put("Detector",new JSONArray());
-                if(i>=2&&scenario!=Scenario.EMPTY) {
+                        .put("v",visible?1:0).put("Detector",new JSONArray());
+                if(visible) {
                     double tx=i<5?20:i<8?10:0;
                     double distanceCm=i<5?100:i<8?80:i<11?60:i<14?45:30;
                     // Synthetic observations consistent with the production temporary profile.
                     RobotCalibration c=new RobotCalibration();
                     double ty=c.cameraPitchDeg-Math.toDegrees(Math.atan((c.cameraHeightCm-c.ballCenterCm)/distanceCm));
                     raw.getJSONArray("Detector").put(new JSONObject().put("class",scenario==Scenario.WRONG_COLOUR?"red_nectar":"yellow_pollen")
-                            .put("classID",scenario==Scenario.WRONG_COLOUR?1:0).put("conf",scenario==Scenario.LOW_CONF?.50:.95)
+                            .put("classID",scenario==Scenario.WRONG_COLOUR?1:0).put("conf",scenario==Scenario.LOW_CONF?.49:.95)
                             .put("tx",tx).put("ty",ty).put("ta",2));
                 }
                 return new Result(raw,scenario==Scenario.STALE && i>=9?201:0);
@@ -103,7 +105,7 @@ public final class HiveAutoBehaviorTest {
         };
         Map<String,Object> display=new LinkedHashMap<>();
         Set<String> pendingCaptions=new HashSet<>();
-        boolean[] observed=new boolean[4]; // searching, approach with intake, stopped pickup dwell, final result
+        boolean[] observed=new boolean[6]; // waiting, approach, search, final result, ball loss, reacquisition
         Set<String> pages=new HashSet<>();
         auto.telemetry=(Telemetry)Proxy.newProxyInstance(Telemetry.class.getClassLoader(),new Class<?>[]{Telemetry.class},(p,m,a)->{
             switch(m.getName()) {
@@ -126,9 +128,24 @@ public final class HiveAutoBehaviorTest {
                     if(!LinearOpMode.started || display.containsKey("Stopped")) {
                         for(Motor motor:motors.values())check(motor.power==0,"All outputs zero in INIT and after completion");
                     } else {
-                        if(lf==.45 && rf==-.45)observed[0]=true;
-                        if(lf>0 && rf>0 && intake==1)observed[1]=true;
-                        if(lf==0 && rf==0 && intake==1)observed[2]=true;
+                        check(intake==0,"Reference-style following never runs the intake");
+                        if(lf==0 && rf==0)observed[0]=true;
+                        if(lf>0 && rf>0)observed[1]=true;
+                        if(lf>0 && rf<0) {
+                            observed[2]=true;
+                            check(lf==.45 && rf==-.45 && motors.get("leftrear").power==.45
+                                    && motors.get("rightrear").power==-.45,"Search commands a pure clockwise turn on all four wheels");
+                        }
+                        int i=LinearOpMode.index;
+                        if(scenario==Scenario.FOLLOW || scenario==Scenario.NO_GAMEPAD || scenario==Scenario.BALL_LOSS) {
+                            boolean visible=i>=2 && !(scenario==Scenario.BALL_LOSS && i>=9 && i<13);
+                            double turn=i<2?.45:!visible?0:(i<5?20:i<8?10:0)*.0015;
+                            double forward=visible?.25:0;
+                            check(Math.abs(lf-(forward+turn))<1e-9 && Math.abs(rf-(forward-turn))<1e-9,
+                                    "Full OpMode searches first, then uses Downloads wheel powers and stops on loss");
+                            if(scenario==Scenario.BALL_LOSS && i>=9 && i<13)observed[4]=true;
+                            if(scenario==Scenario.BALL_LOSS && i>=13 && lf==.25 && rf==.25)observed[5]=true;
+                        }
                         for(String name:new String[]{"leftfront","rightfront","leftrear","rightrear"})
                             check(Math.abs(motors.get(name).power)<=.45,"Drive stays within normal autonomous power cap");
                         if(scenario==Scenario.ERROR && LinearOpMode.index==9)throw new IllegalStateException("Disposable telemetry failure");
@@ -170,13 +187,20 @@ public final class HiveAutoBehaviorTest {
             check(lastLog.contains("attempts/sensor/failed=") && lastLog.contains("lastTarget="),"Logs retain counts and historical target independently of the selected page");
             check(pages.size()==1,"Finished timeline remains fixed even with D-pad input");
         }
-        if(scenario==Scenario.COLLECT||scenario==Scenario.NO_GAMEPAD) {
-            check(observed[0]&&observed[1]&&observed[2]&&observed[3],"Full search, approach, intake dwell and completion sequence");
-            check(reason.equals("Pickup attempt goal reached"),"Pickup attempt completes, not a three-second rotation");
-            check(logs.get(logs.size()-1).contains("attempts/sensor/failed=1/0/0"),"Attempt goal reported without fabricated sensor confirmation");
+        if(scenario==Scenario.FOLLOW||scenario==Scenario.NO_GAMEPAD||scenario==Scenario.BALL_LOSS) {
+            check(observed[2]&&observed[1]&&observed[3],"Search, follow and STOP sequence");
+            check(reason.equals("Driver Station STOP"),"Visible ball does not trigger an automatic distance/pickup stop");
+            check(logs.get(logs.size()-1).contains("attempts/sensor/failed=0/0/0"),"Following never fabricates pickup attempts");
             check(display.keySet().stream().anyMatch(key->key.startsWith("s=1")),"Timeline retains the beginning of the autonomous run");
-            check(display.values().stream().anyMatch(value->String.valueOf(value).contains("pickup attempt")),"Pickup commands are labelled as attempts, not proof of a collected ball");
+            check(display.values().stream().anyMatch(value->String.valueOf(value).contains("No yellow ball detected, rotate right")),"Saved timeline retains the initial search");
+            check(display.values().stream().anyMatch(value->String.valueOf(value).contains("Yellow ball detected, drive toward it")),"Saved timeline retains the selected ball colour and approach");
+            if(scenario==Scenario.BALL_LOSS) {
+                check(observed[4]&&observed[5],"Visible loss stops immediately and reacquisition resumes in the full OpMode");
+                check(display.values().stream().anyMatch(value->String.valueOf(value).contains("Yellow ball lost, stop and wait")),"Full-run timeline retains the brief loss");
+            }
             if(scenario==Scenario.NO_GAMEPAD)check(String.valueOf(display.get("View")).contains("full timeline"),"Full finished timeline needs no gamepad");
+        } else if(scenario==Scenario.TIMEOUT) {
+            check(observed[1]&&reason.equals("Hunt time limit reached"),"Whole-run deadline still ends visible-target following");
         } else if(scenario==Scenario.DISCONNECTED || scenario==Scenario.WRONG_PIPELINE) {
             check(!observed[0]&&!observed[1]&&!observed[2]&&reason.startsWith("Run blocked:"),"Camera gate prevents all automatic motion");
             check("No run started".equals(display.get("Run")),"Blocked start does not fabricate a run timeline");
@@ -184,8 +208,9 @@ public final class HiveAutoBehaviorTest {
             check(observed[1]&&reason.equals("Camera fault"),"Camera fault during approach stops full hunt");
             if(scenario==Scenario.FROZEN)check(logs.get(logs.size()-1).contains("Camera frame stopped advancing"),"Frozen frames retain exact fault even with SDK age zero");
         } else if(scenario==Scenario.EMPTY||scenario==Scenario.LOW_CONF||scenario==Scenario.WRONG_COLOUR) {
-            check(observed[0]&&!observed[1]&&!observed[2],"Empty/rejected detections search but cannot command forward approach or collection");
-            check(logs.get(logs.size()-1).contains("lastTarget=No target in this frame"),"Rejected detections cannot be reported as authorized chase targets");
+            check(observed[2]&&!observed[1],"Empty/rejected detections search without forward approach");
+            check(display.values().stream().anyMatch(value->String.valueOf(value).contains("No yellow ball detected, rotate right")),"Rejected detections retain the search action in the timeline");
+            check(logs.get(logs.size()-1).contains("lastTarget=No target in this frame"),"Search history cannot report rejected detections as chase targets");
         } else if(scenario==Scenario.INIT_STOP) {
             check(!observed[0]&&!observed[1]&&!observed[2]&&reason.equals("Stopped before START"),"STOP in INIT never commands motion and retains its reason");
             check("No run started".equals(display.get("Run")),"Time waiting in INIT is excluded from run seconds");
@@ -195,8 +220,14 @@ public final class HiveAutoBehaviorTest {
                 && logs.get(logs.size()-1).contains("wheels=+0.00 / +0.00 / +0.00 / +0.00 intake=+0.00"),"Exception cleanup preserves the error and records zero outputs");
     }
     public static void main(String[]args) {
-        for(Scenario scenario:Scenario.values())run(scenario);
-        System.out.println("PASS: "+checks+" full HiveAuto search/approach/intake and shutdown checks; no physical robot.");
+        double budget=HiveConfig.HUNT_BUDGET_SEC;
+        try {
+            for(Scenario scenario:Scenario.values()) {
+                HiveConfig.HUNT_BUDGET_SEC=scenario==Scenario.TIMEOUT?.12:budget;
+                run(scenario);
+            }
+        } finally {HiveConfig.HUNT_BUDGET_SEC=budget;}
+        System.out.println("PASS: "+checks+" full HiveAuto visible-target following and shutdown checks; no physical robot.");
     }
     static void check(boolean ok,String message){checks++;if(!ok)throw new AssertionError(message);}
 }

@@ -61,12 +61,11 @@ public final class DrivetrainReferenceTest {
         source.feed(java.util.Collections.emptyList());controller.update();
         motion(motors,0,.45,"Empty-scene search");
         for(int i=1;i<=30;i++) {
-            // Saved camera page: two class-0 rows, one passing, one below .85; tx=20.8, ty=17, conf=.97.
-            source.feed(Arrays.asList(new BallTracker.RawDet(0,20.8,17,.97,2),new BallTracker.RawDet(0,-5,10,.50,2)));
+            // Replay the saved off-axis target with a second row below today's .50 confidence floor.
+            source.feed(Arrays.asList(new BallTracker.RawDet(0,20.8,17,.97,2),new BallTracker.RawDet(0,-5,10,.49,2)));
             controller.update();
-            if(i<3)motion(motors,0,0,"Confirmation hold "+i);
-            else {
-                check(controller.getState()==BallChaseController.State.CHASING,"Confirmed target stays in CHASING");
+            {
+                check(controller.getState()==BallChaseController.State.CHASING,"First valid detection and later frames stay in CHASING");
                 near(controller.getCommandedForward(),0,"Off-axis target cannot authorize forward");
                 motion(motors,0,.08,"Stable photographed target "+i);
                 // Extra control iterations reuse the same camera frame and must not create pulses.

@@ -9,7 +9,7 @@ import com.qualcomm.robotcore.util.RobotLog;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.teamcode.hive.*;
 
-/** Direct camera chase. The subclass enables the optional DECODE Pinpoint planner. */
+/** Follow visible Hive detections. The disabled subclass retains the DECODE Pinpoint planner. */
 @Autonomous(name = "Hive Ball Search", group = "Hive")
 public class HiveAuto extends LinearOpMode {
     protected boolean usesPinpoint() { return false; }
@@ -37,20 +37,22 @@ public class HiveAuto extends LinearOpMode {
             diagnostics = new HiveDiagnostics(robot.source,robot.tracker,robot.drive.leftfront,robot.drive.rightfront,
                     robot.drive.leftback,robot.drive.rightback,robot.intake,robot.pickupConfirmer!=null,robot.calibration.geometryEstimated);
             diagnostics.setTravelScale(robot.calibration.driveCmPerTick);
+            diagnostics.setFollowVisibleTarget(!usesPinpoint());
             robot.startCamera();
             int color = 0, goal = 1;
             boolean a = false, up = false, down = false;
             while (opModeInInit()) {
                 if (gamepad1.a && !a) { color = (color + 1) % 3; robot.tracker.setAllowedClasses(color); }
-                if (gamepad1.dpad_up && !up) goal = Math.min(3, goal + 1);
-                if (gamepad1.dpad_down && !down) goal = Math.max(1, goal - 1);
+                if (usesPinpoint() && gamepad1.dpad_up && !up) goal = Math.min(3, goal + 1);
+                if (usesPinpoint() && gamepad1.dpad_down && !down) goal = Math.max(1, goal - 1);
                 diagnostics.setGoal(goal);
                 diagnostics.navigate(gamepad1.dpad_left,gamepad1.dpad_right);
                 robot.tracker.update();
-                String issue = usesPinpoint() ? robot.calibration.fieldProblem() : robot.calibration.driveProblem();
+                String issue = usesPinpoint() ? robot.calibration.fieldProblem() : robot.calibration.followProblem();
                 String selected = color==0?"yellow":color==1?"red":"blue";
                 diagnostics.capture(null,"INIT",issue!=null?issue:robot.source.healthy()
-                        ? "Ready: "+selected+"; "+goal+" pickup attempts. Press START."
+                        ? usesPinpoint() ? "Ready: "+selected+"; "+goal+" pickup attempts. Press START."
+                                : "Ready: search, then follow "+selected+" ball; stop when lost. Press START."
                         : "Waiting for camera: "+robot.source.getStatus());
                 diagnostics.render(telemetry);
                 emit(diagnostics,false);
@@ -59,7 +61,7 @@ public class HiveAuto extends LinearOpMode {
                 sleep(20);
             }
             if (!isStopRequested()) {
-                String issue = usesPinpoint() ? robot.calibration.fieldProblem() : robot.calibration.driveProblem();
+                String issue = usesPinpoint() ? robot.calibration.fieldProblem() : robot.calibration.followProblem();
                 robot.tracker.update();
                 if (issue != null || !robot.source.healthy()) {
                     stopReason = "Run blocked: " + (issue != null ? issue : robot.source.getStatus());
@@ -78,7 +80,6 @@ public class HiveAuto extends LinearOpMode {
                         planned.start();
                     } else {
                         direct = robot.controller();
-                        direct.setMaxPickups(goal);
                         direct.start();
                     }
                     try {

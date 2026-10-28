@@ -8,13 +8,43 @@ The source is pinned in `third_party/hive-vision/UPSTREAM.md`.
 
 | Mode, group Hive | Purpose |
 | --- | --- |
-| **Hive Ball Search** | Full camera search, confirmed target lock, steering/approach, brief target-loss coast and intake dwell. Uses the owner's requested temporary geometry; no odometry required. |
+| **Hive Ball Search** | On branch `alex-main`: search clockwise for the first ball, then follow visible Hive detections using Downloads AutoTest driving; stop on loss. No distance-based arrival stop or intake. |
 | **Hive Pinpoint Collect (disabled)** | Scan and remember ball positions, plan an approach with Pedro, finish with camera tracking and collect. Requires checked Pinpoint tuning and a starting pose. |
 
 Hive Ball Search is the only enabled TeamCode routine. Hive Pinpoint Collect
 is marked `@Disabled` and is hidden from the Driver Station. The old Auto Ball
 Search and its Python pipeline integration have been removed. Hive requires
 live camera pipeline **1**. Installing the APK does not upload a camera model.
+
+## Visible-target driving on this branch
+
+`HiveRobot.controller()` enables `setFollowVisibleTarget(true)` on the existing
+controller. Hive detection, selected-colour filtering, confidence >=0.50 and
+single-frame acceptance remain. On a real selected detection:
+
+```java
+forward = 0.25;
+turn = clip(tx * 0.0015, -0.4, 0.4);
+leftFront = leftRear = forward + turn;
+rightFront = rightRear = forward - turn;
+```
+
+The shared wheel cap remains 0.45. There is no minimum steering boost, initial
+alignment gate, range-based speed adjustment or arrival stop. Before the first
+accepted ball, a healthy empty/rejected scene commands clockwise search: left
+wheels +0.45, right wheels -0.45. The existing estimated 360-degree sweep budget
+ends an unsuccessful search after about 4 seconds of commanded turning; this
+does not measure actual rotation. The first accepted frame switches to following.
+After following a ball, a missing detection or remembered prediction immediately
+zeroes all drive powers. An accepted real detection resumes following, but loss
+does not restart search. Intake stays off and pickup counts stay zero.
+The 20-second whole-run limit, camera-fault shutdown, B and Driver Station STOP
+still end the run. Camera recovery after a fault cannot restart it automatically.
+
+The stored camera geometry is not required for this angle-only mode. It remains
+required by distance-based library helpers and Pinpoint. Constructing a plain
+`BallChaseController` still selects the old distance/pickup behavior unless the
+visible-target option is explicitly enabled; the disabled Pinpoint planner is unchanged.
 
 ## Camera files and installation
 
@@ -30,7 +60,7 @@ the Limelight dashboard:
 
 1. Select pipeline **1**, type **Neural Detector**.
 2. Upload `best_limelight3a_ssd_mobilenetv2_300x300_v2_int8_dets25.tflite` and `labels.txt`.
-3. Select **CPU**, input **300 x 300**, confidence threshold **0.85** initially.
+3. Select **CPU**, input **300 x 300**, confidence threshold **0.50**, matching the robot code.
 4. Keep the crosshair at the optical centre for angle-based distance calculations.
 5. Save the pipeline. With an actual target visible, check the class and angles in the Limelight dashboard.
 
@@ -64,15 +94,16 @@ override an edit. There is no separate save button or setup OpMode.
 | `cameraPitchDeg` | **25 degrees, ESTIMATED** | Temporary tilt down from horizontal. |
 | `ballCenterCm` | **7.62 cm, ESTIMATED** | Temporary floor-to-centre ball height (upstream 3 inches). |
 | `pickupDistanceCm` | **40.64 cm, ESTIMATED** | Temporary horizontal lens-to-ball pickup distance (upstream 16 inches). |
-| `geometryEstimated` | **true** | INIT/run telemetry labels the three values as temporary estimates. |
+| `geometryEstimated` | **true** | Geometry remains estimated; angle-only follow telemetry says distance is not used. |
 
-The owner requested estimates to enable the full direct camera hunt now. These
+The owner previously requested estimates for the distance-based camera hunt. These
 are [Hive v2's original starting values](https://raw.githubusercontent.com/hivevisionftc/Hive-Vision/5181638d3856124a09bff3f9c345d8eb21034c2a/ftc_ball_chase_lib/final/HiveConfig.java),
-not measurements of this robot or its balls. A wrong tilt or pickup distance can
-make the robot stop too far away or drive too close. Replace all three with real
+not measurements of this robot or its balls. In distance-based modes, a wrong tilt
+or pickup distance can make the robot stop too far away or drive too close. Replace all three with real
 measurements and set `geometryEstimated=false` after checking them. The measured
-lens height remains 27.5 cm. Invalid numeric values still block motion; estimates
-do not bypass camera health or detection checks. Pinpoint refuses estimated geometry.
+lens height remains 27.5 cm. Invalid geometry blocks distance-based modes; it
+does not block angle-only following on this branch. Camera health and detection
+checks always apply. Pinpoint refuses estimated geometry.
 
 For a spherical ball resting on the floor, centre height is half its diameter.
 For pickup distance, place the ball directly ahead at the desired intake point
@@ -83,7 +114,8 @@ the camera is level. Use the actual Hive target, not an old game element.
 The code uses centimetres and degrees and converts lengths to inches once in
 `apply()`. With a target centred horizontally, distance is
 `(lens height - ball centre height) / tan(tilt - vertical angle)`.
-A camera ray that cannot reach the ball's height is rejected. The Limelight
+A camera ray that cannot reach the ball's height cannot authorize a distance-based
+approach; angle-only following does not use this range. The Limelight
 still needs to be connected with the model installed in pipeline 1.
 
 For Pinpoint mode, the same file also contains camera forward/left offsets,
@@ -98,27 +130,29 @@ inches; paths are not obstacle-aware.
   RUN_WITHOUT_ENCODER. This follows the later AutoSearch motor correction.
 - Limelight: `limelight`. Intake: `motor_intake`, FORWARD, BRAKE.
 - No old turret, launcher servos or old colour sensors are commanded.
-- Direct forward power maximum **0.25**, search turn **0.45**, final approach turn
-  maximum **0.25**, wheel power capped at **0.45**. Pedro drivetrain cap is **0.30**.
-- Confidence **0.85**, **3 distinct frames** to adopt a target, **20 seconds** maximum
-  hunt time. Without a gamepad, the preset is **yellow, 1 completed attempt**;
+- Visible-target forward power **0.25**, turn **tx * 0.0015** capped at **+/-0.4**,
+  wheel power capped at **0.45**. Pedro drivetrain cap remains **0.30**.
+- Confidence **0.50**, **one valid frame** to adopt a target, **20 seconds** maximum
+  run time. Without a gamepad, the preset is **yellow**;
   use the Driver Station phone's **INIT / START / STOP** controls. Optional gamepad
-  A during INIT selects colour; D-pad up/down chooses **1..3 completed attempts**.
+  A during INIT selects colour. Pickup-goal controls do not apply to this mode.
 - Driver Station STOP ends the mode; gamepad B is an optional stop that retains
   the active result screen. Normal and exceptional
   exits stop drivetrain, intake and camera. Stale/frozen/malformed camera data
-  ends the hunt; a fresh empty scene permits searching.
+  ends the run. A fresh empty scene permits the bounded initial search; after
+  following a ball, loss keeps the robot stopped while waiting for its return.
 
 After a run, the motors, intake and camera stop before the result screen waits
 for Driver Station STOP. **Stopped** and the full per-second timeline remain available
-after phone STOP as saved telemetry. Hive Ball Search distinguishes a camera fault, invalid geometry, the hunt
-time limit, an exhausted search sweep and the completed pickup-attempt goal.
+after phone STOP as saved telemetry. Hive Ball Search distinguishes a camera fault,
+the initial search sweep limit, the run time limit, Driver B and Driver Station STOP. Missing geometry does not
+prevent this angle-only mode from running; unverified wheel mapping still does.
 The camera message is captured from the final loop, including the frame that
-caused a fault. Without an intake sensor, a completed attempt is still not a
-confirmed pickup. A blocked start also keeps its reason visible. This screen
+caused a fault. Following does not report any pickup attempts. A blocked start
+also keeps its reason visible. This screen
 does not restart motion when the camera recovers.
 
-The build labelled **Hive v10 candidate counts 2026-10-22** shows a fixed,
+The build labelled **Hive v13 search then chase 2026-10-28** shows a fixed,
 scrollable **SAVED RUN** timeline after an automatic finish, B, or phone STOP.
 It replaces the generic "Robot is stopped" message and the old rotating result
 pages. Each row covers one second starting at START: `s=1` covers 0..1 seconds,
@@ -126,47 +160,38 @@ pages. Each row covers one second starting at START: `s=1` covers 0..1 seconds,
 10. The partial final second, if any, is included and marked `(partial)`.
 Time waiting in INIT, hardware cleanup and time spent reading results are excluded.
 
-Rows use simple descriptions such as `No confirmed yellow ball, rotate right`,
-`Yellow ball candidate 1/3, stop and check`, `Yellow ball candidate 2/3, stop and check`,
-and `Yellow ball confirmed 3/3, drive toward it`. The live State row shows the same
-progress. Counts come from the tracker, so repeated reads of one image cannot
-advance them. The denominator follows the configured number of confirmation frames.
-Search names the selected colour; candidate and chase actions use the actual
-tracker candidate/target class (yellow, red or blue), not the first detector row.
-Pickup actions retain the approached ball's colour even after it leaves the
-camera view. Missing colour evidence is explicitly unknown. The colour is saved
+Rows use simple descriptions such as `No yellow ball detected, rotate right`,
+`Yellow ball lost, stop and wait`, and `Yellow ball detected, drive toward it`.
+The live State row shows the same actions. One valid frame accepts a ball;
+there is no candidate stage or confirmation counter in the default configuration.
+Searching names the selected colour; chase actions use the actual tracker target
+class (yellow, red or blue), not the first detector row.
+The reusable distance mode's pickup actions retain the approached ball's colour
+even after it leaves the camera view. Missing colour evidence is explicitly unknown. The colour is saved
 with each action, so later selections cannot rewrite earlier seconds. All seconds
 are retained, including unchanged actions and the beginning of the run. Several
 actions within one second share a row in chronological order. Only consecutive
-unchanged samples collapse; a reset followed by another 1/3 stays visible in order.
-The earlier `(2x)` grouping is no longer used, because it hid where confirmation restarted.
+unchanged samples collapse; a loss followed by another detection stays visible in order.
+The earlier `(2x)` grouping is no longer used, because it hid the order of events.
 This is command history, not measured physical movement. Intake actions remain
 labelled pickup attempts. The exact stop cause is shown above the timeline.
 Blocked starts and STOP during INIT say `No run started` rather than inventing
 activity. Scroll the phone's telemetry panel to read the whole run; the view
 does not rotate while reading and needs no gamepad.
 
-Candidate confirmation immediately commands zero wheel and intake power. If a
-candidate disappears, drops below the confidence gate or is temporarily replaced
-by the wrong colour, the robot holds zero power until **500 ms after the last
-fresh candidate observation** (`CANDIDATE_LOST_HOLD_MS`). Re-reading the same
-camera frame does not extend that timer. Three consecutive new matching frames
-still confirm a target and allow normal chase; a gap resets that confirmation.
-If it never confirms, the robot resumes search after the hold expires. Camera
-faults, the whole-hunt deadline and STOP retain priority. The timeline calls a
-gap `Red ball candidate lost, count reset 0/3, stay stopped and recheck`, using its
-saved colour. A returning candidate starts again at 1/3. Loss after confirmation
-also reports the actual count reset, or the last confirmation if the tracker
-still retains it. A fresh sighting that reuses a briefly retained lock says
-`reacquired, confirmed lock retained`; it does not claim three new observations.
-These display changes do not change confirmation, steering or the v9 hold behavior.
+`HiveConfig.CONFIRM_FRAMES=1` accepts the first valid detection immediately, as
+requested by the owner. It still requires the selected colour, confidence >=0.50,
+valid detector fields and a healthy, fresh pipeline 1 frame. Visible-target
+driving then applies without a range check. A returning ball also needs only
+one observation. The tracker retains its brief lock, but predictions are
+labelled `Red ball lost, stop and wait` and never authorize movement. Camera faults,
+the whole-hunt deadline and STOP retain priority. Motor mapping and calibration
+are unchanged. These are command checks, not physical motion verification.
 
-v9 also accounts for the previous search command before entering a hold, then
-stops charging the estimated sweep while paused. Earlier versions could resume
-rotation on a single missed detection and count part of that pause as search
-rotation. This change prevents those command pulses without lowering detection
-confidence or bypassing confirmation. Zero commanded power with BRAKE does not
-measure physical stopping distance; verify the pause on the robot.
+The reusable tracker still supports optional multi-frame confirmation through
+`requireConfirmation(...)` or a higher `CONFIRM_FRAMES` value. Its candidate hold
+and progress diagnostics remain tested for that optional configuration; the
+active routine does not enable it. Search sweep accounting excludes paused time.
 
 Pressing INIT for any user OpMode clears the saved display. This is in-memory
 retention until INIT or a Robot Controller app/robot restart. Detailed camera,
@@ -178,35 +203,34 @@ the finished timeline contains all run seconds and may require scrolling.
 
 | Page | What to read |
 | --- | --- |
-| SUMMARY | State, exact decision reason, selected real/predicted target, cm range and tx/ty degrees, current wheel/intake power, camera freshness, attempt/sensor/failure counts, diagnostic hint and geometry estimates. Travel since START stays visible on every page. |
-| CAMERA | Actual/expected pipeline, detector type and valid flag, raw timestamp, distinct timestamps, unchanged-frame duration, receipt age, row parsing/rejection counts, selected colour/confidence gate, and confirmation progress. All values come from the result already read by control; displaying a page does not refresh the camera. |
+| SUMMARY | State, exact decision reason, selected real/remembered target and tx/ty degrees, current wheel/intake power, camera freshness and the visible-target stopping rule. Angle-only mode says distance is not used and hides pickup goals. Travel since START stays visible on every page. |
+| CAMERA | Actual/expected pipeline, detector type and valid flag, raw timestamp, distinct timestamps, unchanged-frame duration, receipt age, row parsing/rejection counts, selected colour/confidence gate, and single-frame acceptance rule. All values come from the result already read by control; displaying a page does not refresh the camera. |
 | DRIVE | Requested body motion and each configured motor's current power, direction, run mode, encoder ticks and tick change. Encoders are sampled at most every 250 ms during control; unavailable readings are labelled. Tick change measures shaft rotation, not floor travel. |
 | HISTORY | Last nonzero movement with its reason, corresponding four wheel powers, target that authorized it, and the last four timestamped state/decision events. This short live history is separate from the full finished timeline. |
 
-A SEARCHING turn should show left positive/right negative; an on-axis CHASING
-approach uses positive commands on both sides. If the robot drives straight
-while search commands have opposite signs, check motor names, directions and
-physical wheel rotation with wheels raised. If CHASING commands forward, compare
-the reported target and estimated range with the actual scene. Forward chase
-requires range beyond the pickup threshold and absolute tx below 15 degrees.
-Coasting after losing a close ball has a separate decision reason. No configured
-intake sensor means **NO SENSOR: unverified**, even after a completed attempt.
+In this branch, initial SEARCHING commands left +0.45/right -0.45 with intake off.
+WAITING after target loss means all outputs zero. CHASING a centred ball commands
+0.25 on all wheels. A positive tx increases left-wheel power and decreases
+right-wheel power; negative tx does the opposite. Target loss immediately
+returns to WAITING without coasting or rotating. Compare the target and wheel
+commands with the actual scene. There is no range or 15-degree alignment gate.
 
 On 2026-10-22 the saved run showed `tx=+20.8`, `ty=+17.0`, confidence `0.97`,
 and a fresh pipeline-1 frame. The controller requested `forward=0`, `turn=+0.08`,
 with LF/RF/LB/RB `+0.08/-0.08/+0.08/-0.08`; the owner observed forward pulses.
 The working DECODE TeleOp reference uses left REVERSE/right FORWARD, whereas
 Hive had both sides REVERSE. v6 corrects the right pair across hardware init,
-controller/wrapper setup and the disabled Pedro factory. It preserves the
-normal search -> three-frame confirmation hold -> aimed chase sequence and
-all power caps. The replay test checks direction-adjusted wheel commands,
+controller/wrapper setup and the disabled Pedro factory. v13 preserves that
+mapping and all wheel power caps; the enabled sequence is now search -> visible
+ball -> forward with steering -> stop on loss. The older distance-mode replay
+test checks direction-adjusted wheel commands,
 including the old mapping as a negative control, rather than only logical
 `getPower()` signs. It does not measure physical movement or minimum turn power.
 All four encoders were zero in the saved run despite reported movement; those
 counts do not validate distance or rotation. Check encoder connections/configuration
 separately. Direct Hive camera chase does not use encoders to steer.
 
-An advisory appears if a real target's range fails to decrease by more than
+In the reusable distance mode only, an advisory appears if a real target's range fails to decrease by more than
 3 cm over 1.5 seconds of forward commands with advancing frames. It can indicate
 a wrong target, geometry error or absent/slipping wheel travel; it does not prove
 which one. It resets after range progress or an interruption of real-target
@@ -263,6 +287,9 @@ values need checking against the current robot before enabling field movement.
 
 ## What the counts mean
 
+Visible-target following leaves all pickup counts at zero. The following applies
+to the retained distance-based controller, wrappers and disabled Pinpoint mode.
+
 Without an intake sensor, a dwell completing is a **completed pickup attempt**,
 not proof that a ball entered. `getPickups()` retains Hive's original API name;
 telemetry calls the value completed attempts. `getConfirmedPickups()` reports
@@ -279,7 +306,7 @@ can implement `PickupConfirmer`; a full-storage signal can implement
 | Capability | API |
 | --- | --- |
 | All three classes, confidence filtering, nearest target and temporal lock | `BallTracker` |
-| Search/chase/coast/intake/pickup with no odometry | `BallChaseController` |
+| Visible-target following, or reusable distance-based search/chase/coast/pickup | `BallChaseController` |
 | Scan, cluster field observations, remember balls, plan/travel/turn/chase | `BallChaseFollower` |
 | Collect a number of balls, select colours, time budget, optional confirmation | `BallHunt` |
 | Count and find nearest/leftmost/rightmost/biggest/best-scored target | `BallWrangler` |
@@ -310,8 +337,9 @@ try (HiveRobot robot = new HiveRobot(hardwareMap)) {
 `go()` owns the loop. For `start()/update()` usage, the caller owns the lifecycle
 and must stop/abort on STOP or exceptions. With Pedro, update the follower each
 cycle too. The supplied `HiveAuto` shows the full INIT, validation and cleanup
-sequence. Raw queries return candidates, not necessarily confirmed targets;
-motor actions wait for confirmation. Without a heading sensor, camera-only scan
+sequence. Raw queries return detections, not necessarily the selected locked target;
+motor actions apply the configured detection checks (one valid frame by default).
+Without a heading sensor, camera-only scan
 angles and `backOff` distance are estimates from motor command time.
 
 API compatibility: `then(other)` moves the other wrapper's steps; pickup counts

@@ -1,5 +1,27 @@
 # Active behavior: Hive Ball Search only
 
+2026-10-28 branch `alex-main`: the owner requested the complete camera search
+from `hive-camera-chase` on `alex-main`, including Downloads AutoTest
+driving on top of Hive detection. Hive Ball Search now uses visible-target
+following: fixed forward 0.25, turn=tx*0.0015 clamped to +/-0.4, existing wheel
+cap 0.45. Before the first accepted ball, rotate clockwise using the existing
+bounded search sweep. After following a ball, a missing/rejected detection
+(including a predicted lock) stops all wheels; resume on a real accepted
+detection. Do not start another search turn on target loss. No distance-based
+arrival stop, coast or pickup in this mode. Intake stays off.
+Keep Hive pipeline 1, colour/confidence/single-frame detection, target locking,
+camera-fault shutdown, 20-second budget, B/STOP and the full saved timeline.
+Angle-only following checks driveVerified without requiring range calibration.
+The reusable distance/pickup controller remains the default for direct library
+construction; HiveRobot.controller() explicitly enables this branch's mode.
+Pinpoint and distance-based wrapper behavior/calibration remain unchanged.
+This branch behavior supersedes the older direct-search/collection description below.
+2026-10-28: The owner requested 50% confidence. Keep camera pipeline 1's
+detector_conf=0.50 and HiveConfig.MIN_CONF=0.50 aligned.
+2026-10-28 correction: initial "no yellow ball detected, stop and wait" prevented
+searching. Restore initial search only; retain stop-on-loss after acquisition.
+The sweep is estimated from commanded turn time, not measured robot heading.
+
 2026-10-22 correction: the owner reported forward pulses while saved telemetry
 requested a pure turn (+left/-right), then identified DECODE/DECODE/TeamCode/src/
 main/java/org/firstinspires/ftc/teamcode/TeleOp as working on this same robot.

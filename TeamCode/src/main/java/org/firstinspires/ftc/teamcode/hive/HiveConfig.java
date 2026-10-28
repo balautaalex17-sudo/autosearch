@@ -24,7 +24,7 @@ package org.firstinspires.ftc.teamcode.hive;
 
 public final class HiveConfig {
 
-    // Normal autonomous search power; the approach still slows near the ball.
+    // Shared wheel cap, including visible-target following and the distance-based helpers.
     public static double MAX_WHEEL_POWER = 0.45;
 
     public static boolean driveGeometryValid() {
@@ -67,18 +67,23 @@ public final class HiveConfig {
 
     /* ---------------- detection gating ---------------- */
 
-    public static double MIN_CONF          = 0.85; // detector confidence, 0..1 on Limelight 3A firmware
+    public static double MIN_CONF          = 0.50; // match pipeline 1's 50% confidence threshold; scale 0..1
     public static long   MAX_STALENESS_MS  = 200;  // Limelight SDK staleness in ms ("Is The Data Fresh?").
                                                    // Keep ~3-4x the 3A SSD detector's frame cadence (~15-20 FPS),
                                                    // so a real frame is never dropped just before pickup;
                                                    // verify the actual cadence on your bench via staleness telem.
     public static double LOCK_GATE_DEG     = 12.0; // max frame-to-frame angular jump to count as "same ball"
     public static long   LOCK_LOST_MS      = 300;  // drop the lock if it isn't matched for this long
-    public static int    CONFIRM_FRAMES    = 3;    // require the same ball N CONSECUTIVE frames before adopting; 0 = off
+    public static int    CONFIRM_FRAMES    = 1;    // accept the first valid detection; >1 enables multi-frame confirmation
     public static double CONFIRM_GATE_DEG  = 12.0; // max angular jump between confirming frames, deg
     public static long   CANDIDATE_LOST_HOLD_MS = 500; // stay stopped across brief candidate detection gaps
 
     /* ---------------- chase tuning (controller + follower + wrapper) -------- */
+
+    // Downloads AutoTest driving, used by the enabled Hive Ball Search OpMode.
+    public static double FOLLOW_FORWARD_POWER = 0.25;
+    public static double FOLLOW_TURN_KP       = 0.0015;
+    public static double FOLLOW_MAX_TURN      = 0.4;
 
     public static double STOP_DIST          = Double.NaN; // camera->ball floor distance at pickup, in
     public static double AIM_TOL_DEG        = 5.0;  // "aimed enough" to pick up

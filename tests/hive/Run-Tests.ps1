@@ -28,7 +28,7 @@ $sources+=@(Join-Path $source 'robot\RobotCalibration.java')
 $sources+=@(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.java' | ForEach-Object FullName)
 & (Join-Path $JavaHome 'bin\javac.exe') --release 8 -cp $classpath -d $output @sources
 if($LASTEXITCODE -ne 0){throw 'Hive fixture compilation failed.'}
-foreach($test in @('org.firstinspires.ftc.teamcode.hive.tests.IntegrationSafetyTest','org.firstinspires.ftc.teamcode.hive.tests.CandidateStopTest','org.firstinspires.ftc.teamcode.hive.tests.RunTimelineTest','org.firstinspires.ftc.teamcode.hive.tests.DiagnosticsTest','com.qualcomm.robotcore.eventloop.opmode.StoppedTelemetryTest','org.firstinspires.ftc.teamcode.hive.tests.AllTests','org.firstinspires.ftc.teamcode.hive.wrapper.WrapperLogicTest')) {
+foreach($test in @('org.firstinspires.ftc.teamcode.hive.tests.IntegrationSafetyTest','org.firstinspires.ftc.teamcode.hive.tests.CameraFollowTest','org.firstinspires.ftc.teamcode.hive.tests.CandidateStopTest','org.firstinspires.ftc.teamcode.hive.tests.RunTimelineTest','org.firstinspires.ftc.teamcode.hive.tests.DiagnosticsTest','com.qualcomm.robotcore.eventloop.opmode.StoppedTelemetryTest','org.firstinspires.ftc.teamcode.hive.tests.AllTests','org.firstinspires.ftc.teamcode.hive.wrapper.WrapperLogicTest')) {
     & (Join-Path $JavaHome 'bin\java.exe') -cp "$output;$classpath" $test 2>&1 | ForEach-Object {Write-Output $_.ToString()}
     if($LASTEXITCODE -ne 0){throw "Hive fixture failed: $test"}
 }

@@ -4,7 +4,7 @@ import java.util.Collections;
 import org.firstinspires.ftc.teamcode.hive.*;
 import org.firstinspires.ftc.teamcode.hive.robot.RobotCalibration;
 
-/** Replays candidate flicker with a deterministic clock and disposable motors. */
+/** Optional three-frame mode regression, with a deterministic clock and disposable motors. */
 public final class CandidateStopTest {
     static int checks;
     static void check(boolean ok,String message) { checks++;if(!ok)throw new AssertionError(message); }
@@ -15,7 +15,7 @@ public final class CandidateStopTest {
         final MockMotor lf=new MockMotor(),rf=new MockMotor(),lb=new MockMotor(),rb=new MockMotor(),intake=new MockMotor();
         final long[] clock={1_000_000_000L};
         final BallChaseController control=new BallChaseController(tracker,lf,rf,lb,rb,intake,()->clock[0]);
-        Rig() { tracker.setAllowedClasses(0);control.start(); }
+        Rig() { tracker.requireConfirmation(3);tracker.setAllowedClasses(0);control.start(); }
         void frame(long ms,BallTracker.RawDet ball) {
             source.feed(ball==null?Collections.emptyList():Collections.singletonList(ball));repeat(ms);
         }
@@ -29,7 +29,7 @@ public final class CandidateStopTest {
         Rig r=new Rig();r.frame(0,null);check(r.searching(),"Empty scene searches normally");
         r.frame(20,BALL);check(r.stopped(),"First candidate immediately zeroes all wheels and intake");
         r.frame(30,null);check(r.stopped(),"One missing frame cannot restart rotation");
-        r.frame(100,new BallTracker.RawDet(0,0,10,.5,2));check(r.stopped(),"Brief low-confidence frame keeps the stop");
+        r.frame(100,new BallTracker.RawDet(0,0,10,.49,2));check(r.stopped(),"Brief low-confidence frame keeps the stop");
         r.frame(150,new BallTracker.RawDet(1,0,10,.95,2));check(r.stopped(),"Wrong colour cannot authorize motion during the hold");
         r.frame(200,BALL);check(r.stopped()&&r.tracker.getConfirmStreak()==1,"Fresh candidate restarts confirmation while stopped");
         r.frame(250,null);check(r.stopped(),"Another gap still keeps all motors at zero");

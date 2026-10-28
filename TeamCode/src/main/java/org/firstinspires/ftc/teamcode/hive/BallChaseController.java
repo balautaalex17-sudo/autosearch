@@ -15,7 +15,7 @@ import java.util.function.LongSupplier;
 
 public class BallChaseController {
 
-    public enum State { IDLE, SEARCHING, CHASING, COASTING, PICKUP, DONE }
+    public enum State { IDLE, WAITING, SEARCHING, CHASING, COASTING, PICKUP, DONE }
 
     /* All tunables live in ONE file: HiveConfig. This class reads them at point
      * of use, so editing HiveConfig (or a config system driving it at runtime)
@@ -39,6 +39,7 @@ public class BallChaseController {
     private int failedPickups = 0;                        // dwell elapsed but unconfirmed within the confirm window
     private int maxPickups = 0;                           // 0 = unlimited
     private PickupConfirmer pickConfirm = null;
+    private boolean followVisibleTarget, followedBall;
 
     private final ElapsedTime lastSeen = new ElapsedTime();
     private final ElapsedTime pickupTimer = new ElapsedTime();
@@ -75,6 +76,9 @@ public class BallChaseController {
     /* ---------------- public API ---------------- */
 
     public void setMaxPickups(int n) { maxPickups = n; }
+    /** Search for the first ball, then use Downloads-style following with stop on loss. */
+    public void setFollowVisibleTarget(boolean enabled) { followVisibleTarget = enabled; }
+    public boolean followsVisibleTarget() { return followVisibleTarget; }
     public int getConfirmedPickups() { return confirmedPickups; }
     public int getPickups()           { return pickups; }
     public int getFailedPickups()     { return failedPickups; }
@@ -113,6 +117,7 @@ public class BallChaseController {
         searchSwept = 0;
         searchingWas = false;
         candidateHold = false;
+        followedBall = false;
         state = State.SEARCHING;
     }
 
@@ -144,9 +149,9 @@ public class BallChaseController {
             searchSwept+=HiveConfig.SEARCH_TURN*HiveConfig.TURN_RATE_RAD_PER_POWER_SEC*dt;
         }
         searchingWas=false;
-        if (pickConfirm != null) pickConfirm.sample();
+        if (!followVisibleTarget && pickConfirm != null) pickConfirm.sample();
 
-        if (!HiveConfig.driveGeometryValid()) {
+        if (!followVisibleTarget && !HiveConfig.driveGeometryValid()) {
             finish("Invalid camera / pickup geometry"); return;
         }
         if (HiveConfig.HUNT_BUDGET_SEC > 0 && total.seconds() >= HiveConfig.HUNT_BUDGET_SEC) {
@@ -154,6 +159,10 @@ public class BallChaseController {
         }
         BallTracker.Sighting s = tracker.update();
         if (!tracker.isSourceHealthy()) { finish("Camera fault"); return; }
+        if (followVisibleTarget) {
+            followVisibleBall(s);
+            return;
+        }
         if (s != null && !Double.isFinite(s.distIn)) { drive("Hold: invalid target range", 0, 0, 0); setIntake(0); return; }
 
         if (state == State.PICKUP) {
@@ -271,6 +280,27 @@ public class BallChaseController {
     }
 
     /* ---------------- states ---------------- */
+
+    private void followVisibleBall(BallTracker.Sighting s) {
+        setIntake(0);
+        // A remembered lock is useful for matching a returning ball, but never authorizes motion.
+        if (s == null || s.predicted) {
+            if (!followedBall) {
+                state = State.SEARCHING;
+                searchTurn();
+            } else {
+                state = State.WAITING;
+                drive("Hold: ball lost; stop and wait", 0, 0, 0);
+            }
+            return;
+        }
+        followedBall = true;
+        state = State.CHASING;
+        double turn = Range.clip(s.txDeg * HiveConfig.FOLLOW_TURN_KP,
+                -HiveConfig.FOLLOW_MAX_TURN, HiveConfig.FOLLOW_MAX_TURN);
+        drive("Approach: visible ball; fixed forward and steering",
+                HiveConfig.FOLLOW_FORWARD_POWER, 0, turn);
+    }
 
     private void doPickup() {
         drive("Pickup: wheels held; intake dwell / sensor check", 0, 0, 0);

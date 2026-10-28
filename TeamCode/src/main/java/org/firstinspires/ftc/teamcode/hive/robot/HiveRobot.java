@@ -55,10 +55,11 @@ public final class HiveRobot implements AutoCloseable {
     }
 
     public BallChaseController controller() {
-        requireCalibration(false);
+        String issue = calibration.followProblem();
+        if (issue != null) throw new IllegalStateException(issue);
         BallChaseController c = new BallChaseController(tracker, drive.leftfront, drive.rightfront,
                 drive.leftback, drive.rightback, intake);
-        c.setPickupConfirmer(pickupConfirmer);
+        c.setFollowVisibleTarget(true);
         return c;
     }
 

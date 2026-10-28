@@ -27,8 +27,14 @@ public final class RobotCalibration {
     public double startXIn = Double.NaN, startYIn = Double.NaN, startHeadingDeg = Double.NaN;
     public String beamName = "";
 
+    /** Angle-only following needs the drivetrain mapping, not a distance calibration. */
+    public String followProblem() {
+        return driveVerified ? null : "RobotCalibration.java: verify wheel directions and set driveVerified";
+    }
+
     public String driveProblem() {
-        if (!driveVerified) return "RobotCalibration.java: verify wheel directions and set driveVerified";
+        String problem = followProblem();
+        if (problem != null) return problem;
         if (!Double.isFinite(cameraHeightCm) || cameraHeightCm <= 0) return "RobotCalibration.java: measure cameraHeightCm";
         if (!Double.isFinite(cameraPitchDeg) || Math.abs(cameraPitchDeg) >= 85)
             return "RobotCalibration.java: set measured cameraPitchDeg (-85..85, down positive)";

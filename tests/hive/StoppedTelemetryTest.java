@@ -41,7 +41,7 @@ public final class StoppedTelemetryTest {
         diagnostics.capture(null,"SEARCHING","Search: no confirmed target; rotate right");
         motor.targetPosition=123;
         time[0]+=2_000_000_000L;
-        diagnostics.capture(null,"SEARCHING","Hold: confirming target on distinct frames");
+        diagnostics.capture(null,"CHASING","Hold: invalid range");
         time[0]+=1_000_000_000L;
         diagnostics.capture(null,"CHASING","Approach: target beyond pickup range and inside drive angle");
         time[0]=(1+seconds)*1_000_000_000L;
@@ -94,8 +94,8 @@ public final class StoppedTelemetryTest {
             motor.targetPosition+=500;
             time[0]+=2_000_000_000L;
         }
-        check(packets.get(0).contains("s=1 : No confirmed yellow ball, rotate right")
-                &&packets.get(0).contains("s=3 : Ball (colour unknown) candidate 0/3, stop and check")
+        check(packets.get(0).contains("s=1 : No yellow ball detected, rotate right")
+                &&packets.get(0).contains("s=3 : Ball (colour unknown) range invalid, stop")
                 &&packets.get(0).contains("s=4 : Ball (colour unknown) seen, drive toward it"),"Timeline survives STOP without inventing a detected colour when no camera evidence was supplied");
         manager.listener.onOpModePostStop(idle);
         idle.telemetry.clearAll();

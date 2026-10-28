@@ -9,7 +9,7 @@ import java.util.function.LongSupplier;
 
 /** Observes existing decisions. Page changes, warnings and logging never command hardware. */
 public final class HiveDiagnostics {
-    public static final String BUILD_LABEL = "Hive v10 candidate counts 2026-10-22";
+    public static final String BUILD_LABEL = "Hive v13 search then chase 2026-10-28";
     private static final long PAGE_NS = 2_000_000_000L;
     private static final String[] PAGES = {"SUMMARY", "CAMERA", "DRIVE", "HISTORY"};
     private final LimelightDetectionSource source;
@@ -24,6 +24,7 @@ public final class HiveDiagnostics {
     private Integer lastTargetClass, lastCandidateClass;
     private long pageSince;
     private boolean travelRunning;
+    private boolean followVisibleTarget;
     private final Deque<String> history = new ArrayDeque<>();
     private final String[] motorDetails = new String[4];
     private final Integer[] previousTicks = new Integer[4];
@@ -53,6 +54,7 @@ public final class HiveDiagnostics {
     }
 
     public void setGoal(int goal) { this.goal=goal; }
+    public void setFollowVisibleTarget(boolean enabled) { followVisibleTarget=enabled; }
 
     public void setTravelScale(double cmPerTick) { travel=new DriveTravel(cmPerTick); }
 
@@ -93,10 +95,11 @@ public final class HiveDiagnostics {
         LimelightDetectionSource.Diagnostics camera=source.diagnostics();
         double forward=controller==null ? 0 : controller.getCommandedForward();
         if (controller!=null) {
+            followVisibleTarget=controller.followsVisibleTarget();
             phase=controller.getState().name();
             reason=controller.getDecisionReason();
         }
-        updateProgress(now, camera.healthy && controller!=null && forward>0, target);
+        updateProgress(now, !followVisibleTarget && camera.healthy && controller!=null && forward>0, target);
         int allowed=0, low=0;
         String candidate="none";
         for (BallTracker.RawDet d : source.latest()) {
@@ -202,13 +205,15 @@ public final class HiveDiagnostics {
         switch(page) {
             case 0:
                 t.addData("Decision"+(stopped?" before cleanup":""), (stopped?current.phase+" | ":"")+current.reason);
-                t.addData("Target (cm / deg)",current.target);
+                t.addData(followVisibleTarget?"Target (deg)":"Target (cm / deg)",current.target);
                 t.addData("Wheel power LF/RF/LB/RB",powers+" | intake="+intakePower);
                 t.addData("Camera"+(stopped?" at stop":""),cameraSummary());
-                t.addData("Attempts / sensor / failed",fmt("%d/%d / %d / %d%s",current.attempts,goal,
+                if(followVisibleTarget) t.addData("Drive mode","Search, then follow visible ball; stop on loss; intake off");
+                else t.addData("Attempts / sensor / failed",fmt("%d/%d / %d / %d%s",current.attempts,goal,
                         current.confirmed,current.failed,sensor?"":" | NO SENSOR: unverified"));
                 t.addData("Check",hint());
-                t.addData("Timing / geometry",fmt("loop %.0fms | %s | H=%.1fcm tilt=%.1fdeg ball=%.2fcm stop=%.2fcm",current.loopMs,
+                if(followVisibleTarget) t.addData("Timing",fmt("loop %.0fms | distance not used",current.loopMs));
+                else t.addData("Timing / geometry",fmt("loop %.0fms | %s | H=%.1fcm tilt=%.1fdeg ball=%.2fcm stop=%.2fcm",current.loopMs,
                         estimated?"ESTIMATED range":"measured geometry",HiveConfig.CAM_H*2.54,HiveConfig.CAM_PITCH_DEG,
                         HiveConfig.BALL_H*2.54,HiveConfig.STOP_DIST*2.54));
                 break;
@@ -221,7 +226,8 @@ public final class HiveDiagnostics {
                 t.addData("Rows / parsed / malformed",fmt("%d / %d / %d",current.camera.rows,current.camera.parsed,current.camera.rejected));
                 t.addData("Colour / confidence gate",fmt("classes=%s | >=%.2f | pass=%d low=%d",tracker.getAllowedClasses(),
                         HiveConfig.MIN_CONF,current.allowed,current.low));
-                t.addData("Confirmation / candidate",fmt("%d/%d distinct frames | %s",current.streak,current.required,current.candidate));
+                if(current.required<=1) t.addData("Detection rule","One valid frame accepts a ball");
+                else t.addData("Confirmation / candidate",fmt("%d/%d distinct frames | %s",current.streak,current.required,current.candidate));
                 t.addData("Selected target",current.target);
                 break;
             case 2:
@@ -262,30 +268,34 @@ public final class HiveDiagnostics {
 
     private String simpleAction(BallChaseController controller,String reason) {
         String ball=ballName(lastTargetClass);
-        if(reason.startsWith("Search:")) {
-            java.util.List<String> colours=new java.util.ArrayList<>();
-            for(int id:new java.util.TreeSet<>(tracker.getAllowedClasses())) colours.add(colourName(id).toLowerCase(Locale.US));
-            return "No confirmed "+(colours.isEmpty()?"":String.join("/",colours)+" ")+"ball, rotate right";
-        }
+        if(reason.startsWith("Search:")) return noBallAction("rotate right");
+        if(reason.startsWith("Hold: no visible ball")) return noBallAction("stop and wait");
+        if(reason.startsWith("Hold: ball lost")) return ball+" lost, stop and wait";
         if(reason.startsWith("Hold: confirming")) return ballName(tracker.getConfirmClass())+" candidate "+confirmationCount(tracker.getConfirmStreak())+", stop and check";
         if(reason.startsWith("Hold: candidate briefly lost")) return ballName(lastCandidateClass)+" candidate lost, count reset "+confirmationCount(0)+", stay stopped and recheck";
         if(reason.startsWith("Approach:")) return confirmedBall()+", drive toward it";
-        if(reason.startsWith("Turn only: predicted")) return ball+" lost briefly, "+lostCount()+", turn toward last position";
+        if(reason.startsWith("Turn only: predicted")) return ball+" lost briefly, "+lostCount()+"turn toward last position";
         if(reason.startsWith("Turn only:")) {
             double turn=controller==null?0:controller.getCommandedTurn();
             return confirmedBall()+(turn>0?", turn right":turn<0?", turn left":", hold position");
         }
-        if(reason.startsWith("Hold: predicted")) return ball+" lost, "+lostCount()+", stop and wait";
+        if(reason.startsWith("Hold: predicted")) return ball+" lost, "+lostCount()+"stop and wait";
         if(reason.startsWith("Hold: invalid")) return ball+" range invalid, stop";
-        if(reason.startsWith("Coast:")) return ball+" lost nearby, "+lostCount()+", move forward briefly";
+        if(reason.startsWith("Coast:")) return ball+" lost nearby, "+lostCount()+"move forward briefly";
         if(reason.startsWith("Pickup: wheels")) return ball+": stop wheels, run intake (pickup attempt)";
         if(reason.startsWith("Pickup:")) return (tracker.getLast()!=null&&!tracker.getLast().predicted?confirmedBall():ball)+": stop wheels for pickup attempt";
-        if("Camera fault".equals(reason)) return "Camera fault, stop; count reset "+confirmationCount(0);
+        if("Camera fault".equals(reason)) return "Camera fault, stop"+(tracker.getConfirmationFrames()>1?"; count reset "+confirmationCount(0):"");
         if("Hunt time limit reached".equals(reason)) return "Time limit, stop";
         if("Search sweep finished without a target".equals(reason)) return "No ball found, finish search";
         if("Pickup attempt goal reached".equals(reason)) return ball+": pickup attempt finished, stop";
         if("Invalid camera / pickup geometry".equals(reason)) return "Invalid calibration, stop";
         return reason;
+    }
+
+    private String noBallAction(String movement) {
+        java.util.List<String> colours=new java.util.ArrayList<>();
+        for(int id:new java.util.TreeSet<>(tracker.getAllowedClasses())) colours.add(colourName(id).toLowerCase(Locale.US));
+        return "No "+(colours.isEmpty()?"":String.join("/",colours)+" ")+"ball detected, "+movement;
     }
 
     private String confirmationCount(int count) {
@@ -297,14 +307,16 @@ public final class HiveDiagnostics {
         BallTracker.Sighting target=tracker.getLast();
         if(target==null || target.predicted || !tracker.hasConfirmedTarget()) return ball+" seen";
         int required=Math.max(1,tracker.getConfirmationFrames());
+        if(required==1) return ball+" detected";
         // A brief loss can retain the old lock; reacquisition is not three new observations.
         if(required>1 && tracker.getConfirmStreak()<required) return ball+" reacquired, confirmed lock retained";
         return ball+" confirmed "+confirmationCount(required);
     }
 
     private String lostCount() {
+        if(tracker.getConfirmationFrames()<=1) return "";
         int count=tracker.getConfirmStreak();
-        return count==0?"count reset "+confirmationCount(0):"last confirmation "+confirmationCount(count);
+        return (count==0?"count reset "+confirmationCount(0):"last confirmation "+confirmationCount(count))+", ";
     }
 
     private static String ballName(Integer classId) {
@@ -324,6 +336,7 @@ public final class HiveDiagnostics {
 
     private String hint() {
         if (!current.camera.healthy) return "Camera gate: "+current.camera.status+". See CAMERA page.";
+        if (followVisibleTarget) return "Search for first ball, then follow; stop on loss. No distance-based arrival stop.";
         if (current.rangeWarning) return "Range not falling for 1.5s: check target, tilt, wheel travel. Advisory only.";
         if (current.loopMs>HiveConfig.MAX_STALENESS_MS) return "Slow control loop. Compare camera age and Robot Controller logs.";
         if (current.streak>0 && current.streak<current.required) return "Holding for distinct camera frames; repeats cannot confirm a target.";
@@ -356,7 +369,9 @@ public final class HiveDiagnostics {
                 +" | motors="+java.util.Arrays.toString(motorDetails)+" | check="+hint();
     }
 
-    private static String describeTarget(BallTracker.Sighting s) {
+    private String describeTarget(BallTracker.Sighting s) {
+        if(followVisibleTarget) return s==null?"none":fmt("%s cls=%d conf=%.2f tx=%+.1f ty=%+.1f",
+                s.predicted?"LOST (remembered)":"REAL",s.classId,s.confidence,s.txDeg,s.tyDeg);
         return s==null?"none":fmt("%s cls=%d conf=%.2f tx=%+.1f ty=%+.1f range=%.1fcm",
                 s.predicted?"PREDICTED":"REAL",s.classId,s.confidence,s.txDeg,s.tyDeg,s.distIn*2.54);
     }

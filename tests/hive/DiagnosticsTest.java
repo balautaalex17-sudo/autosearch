@@ -51,6 +51,7 @@ public final class DiagnosticsTest {
         AtomicInteger reads=new AtomicInteger();
         LimelightDetectionSource source=new LimelightDetectionSource(()->{reads.incrementAndGet();return raw[0];});
         BallTracker tracker=new BallTracker(source);
+        tracker.requireConfirmation(3); // Retain coverage of optional multi-frame diagnostics.
         tracker.setAllowedClasses(0);
         MockMotor lf=new MockMotor(),rf=new MockMotor(),lb=new MockMotor(),rb=new MockMotor(),intake=new MockMotor();
         BallChaseController.configureMecanumDirections(lf,rf,lb,rb);
@@ -118,13 +119,43 @@ public final class DiagnosticsTest {
         automaticPages();
         travelMath();
         timelineColours();
+        singleFrameDetection();
         candidateGapColour();
         System.out.println("DiagnosticsTest: "+checks+" checks passed; no robot access");
+    }
+    static void singleFrameDetection() throws Exception {
+        Result[] raw={new Result(packet(1,100,23,2))};
+        LimelightDetectionSource source=new LimelightDetectionSource(()->raw[0]);
+        BallTracker tracker=new BallTracker(source);tracker.setAllowedClasses(2);
+        MockMotor lf=new MockMotor(),rf=new MockMotor(),lb=new MockMotor(),rb=new MockMotor(),intake=new MockMotor();
+        long[] time={1_000_000_000L};
+        BallChaseController control=new BallChaseController(tracker,lf,rf,lb,rb,intake,()->time[0]);
+        HiveDiagnostics diag=new HiveDiagnostics(source,tracker,lf,rf,lb,rb,intake,false,true,()->time[0]);
+        diag.beginRun();control.start();control.update();diag.capture(control,null,null);
+        check(tracker.getConfirmationFrames()==1&&tracker.hasConfirmedTarget(),"Default accepts the very first valid camera observation");
+        check(control.getCommandedForward()==0&&lf.power>0&&rf.power<0,"Off-axis ball immediately requests aiming, not forward search motion");
+        check(render(diag).get("State").contains("Blue ball detected, turn right"),"Live state names the detected ball without candidate or count");
+        next(diag);
+        check(render(diag).get("Detection rule").equals("One valid frame accepts a ball")
+                &&!render(diag).containsKey("Confirmation / candidate"),"Camera page explains single-frame acceptance without a misleading 0/1 counter");
+        time[0]+=100_000_000L;raw[0]=new Result(packet(2,100,23,2).put("Detector",new JSONArray()));
+        control.update();diag.capture(control,null,null);
+        String loss=render(diag).get("State");
+        check(loss.contains("Blue ball lost")&&!loss.contains("count reset")&&!loss.contains("detected"),"Missing observation is reported as loss, not a newly detected ball");
+        time[0]+=100_000_000L;raw[0]=new Result(packet(3,100,23,2));
+        control.update();diag.capture(control,null,null);
+        check(render(diag).get("State").contains("Blue ball detected, turn right"),"One returning observation immediately reacquires the ball");
+        time[0]+=100_000_000L;diag.endRun();control.abort();diag.stopped("Driver Station STOP");
+        String row=render(diag).get("s=1 (partial)");
+        String detection="Blue ball detected, turn right";
+        int lost=row.indexOf("Blue ball lost");
+        check(row.startsWith(detection)&&lost>0&&row.indexOf(detection,lost)>lost,"Saved timeline keeps detection, loss and reacquisition in order");
+        check(!row.contains("candidate")&&!row.contains("1/1")&&!row.contains("3/3")&&!row.contains("count reset"),"Default finished view has simple ball labels throughout");
     }
     static void candidateGapColour() throws Exception {
         Result[] raw={new Result(packet(1,100,0,1))};
         LimelightDetectionSource source=new LimelightDetectionSource(()->raw[0]);
-        BallTracker tracker=new BallTracker(source);tracker.setAllowedClasses(1);
+        BallTracker tracker=new BallTracker(source);tracker.requireConfirmation(3);tracker.setAllowedClasses(1);
         MockMotor motor=new MockMotor();long[] time={1_000_000_000L};
         BallChaseController control=new BallChaseController(tracker,motor,motor,motor,motor,motor,()->time[0]);
         HiveDiagnostics diag=new HiveDiagnostics(source,tracker,motor,motor,motor,motor,motor,false,true,()->time[0]);
@@ -190,9 +221,10 @@ public final class DiagnosticsTest {
             time[0]=5_000_000_000L;diag.endRun();control.abort();diag.stopped("Driver Station STOP");
             Map<String,String> saved=render(diag);
             String ball=names[colour]+" ball";
-            check(saved.get("s=1").equals("No confirmed "+names[colour].toLowerCase(java.util.Locale.US)+" ball, rotate right"),"Search names the requested colour without claiming to see it");
-            check(saved.get("s=2").contains(ball+" candidate 1/3, stop and check")&&saved.get("s=2").contains(ball+" confirmed 3/3, turn right"),"Candidate and turning rows use the detected colour and confirmation count");
-            check(saved.get("s=3").equals(ball+" confirmed 3/3, drive toward it"),"Forward row names the actual confirmed colour");
+            check(saved.get("s=1").equals("No "+names[colour].toLowerCase(java.util.Locale.US)+" ball detected, rotate right"),"Search names the requested colour without claiming to see it");
+            check(saved.get("s=2").startsWith(ball+" detected, turn right"),"First valid detection immediately names the ball and turn");
+            check(saved.get("s=3").equals(ball+" detected, drive toward it"),"Forward row names the actual detected colour");
+            check(!saved.toString().contains("candidate")&&!saved.toString().contains("3/3"),"Default timeline has no candidate stage or frame counter");
             check(saved.get("s=4").contains(ball+": stop wheels, run intake (pickup attempt)"),"Intake keeps the approached colour after its camera lock clears");
             tracker.setAllowedClasses((colour+1)%3);
             check(render(diag).equals(saved),"Later colour selection cannot rewrite earlier seconds");
@@ -213,7 +245,7 @@ public final class DiagnosticsTest {
         }
         diag.endRun();control.abort();diag.stopped("Driver B");
         String actions=render(diag).get("s=1 (partial)");
-        check(actions.contains("Blue ball candidate 1/3")&&actions.contains("Blue ball confirmed 3/3")&&!actions.contains("Yellow ball"),"Actual chosen blue target wins over the first yellow detector row");
+        check(actions.equals("Blue ball detected, drive toward it"),"Actual chosen blue target wins over the first yellow detector row without a candidate stage");
     }
     static void parserEvidence() throws Exception {
         Result[] raw={new Result(packet(1,100,0).put("pID",0))};
