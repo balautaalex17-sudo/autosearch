@@ -5,12 +5,11 @@ is the only enabled TeamCode routine. The old Auto Ball Search implementation,
 Python pipelines, tests and setup guides have been removed. Hive Pinpoint Collect
 remains in source with `@Disabled`, so it is hidden from the Driver Station.
 
-Branch **`alex-main`** combines Hive ball selection with the driving
-rule from the Downloads `AutoTest.java`. It first searches by rotating clockwise,
-then follows a currently visible selected ball. It stops when that detection is
-lost and resumes when it returns.
-There is **no distance-based arrival stop**: a ball that remains visible keeps
-authorizing forward motion. Intake stays off; this mode does not collect or count pickups.
+Branch **`alex-main`** searches clockwise, accepts a selected ball from **one
+valid frame at 85% confidence**, then approaches its estimated position.
+Pinpoint tracks robot motion so brief camera gaps do not immediately lose the
+target. The robot slows and stops near the estimated ball. Intake stays off;
+this mode does not collect or count pickups.
 
 ## Run Hive Ball Search
 
@@ -18,13 +17,16 @@ authorizing forward motion. Intake stays off; this mode does not collect or coun
    [the camera installation and calibration guide](docs/HIVE_INTEGRATION.md).
 2. Build and install the APK separately. Installing the APK does not configure
    the camera.
-3. Select **Hive Ball Search**. During INIT, A selects yellow/red/blue (default yellow).
-4. Start with a healthy camera feed. Before the first accepted ball, the robot
+3. Configure the DECODE odometry device as **`pinpoint`**. Select **Hive Ball Search**.
+   Keep the robot still during INIT while Pinpoint resets/calibrates and wait for READY.
+   A selects yellow/red/blue (default yellow).
+4. Start with a healthy camera feed and READY Pinpoint. Before the first accepted ball, the robot
    searches clockwise: left wheels **+0.45**, right wheels **-0.45**.
-   The **first valid camera frame** starts following: forward
-   power **0.25**, turn **tx * 0.0015** clamped to **+/-0.4**, left wheels
-   **forward + turn**, right wheels **forward - turn**. The shared wheel cap is
-   **0.45**. There is no turn-in-place alignment gate or distance-based slowing.
+   One frame accepts a valid coordinate target. It turns toward that position,
+   drives when the bearing is within **15 degrees**, and uses forward power up
+   to **0.25**, slowing to zero at an estimated **16 inches / 40.64cm from robot centre**.
+   Turning uses clockwise bearing * 0.0015, a 0.08 minimum outside 5 degrees,
+   and a 0.4 maximum. The shared wheel cap remains **0.45**.
    An empty initial search ends at the existing estimated 360-degree sweep
    budget, about 4 seconds of commanded turning. This is not measured rotation.
    The normal whole-run budget is **20 seconds**. Camera failure, B or
@@ -32,31 +34,33 @@ authorizing forward motion. Intake stays off; this mode does not collect or coun
    timeline of the entire run until the next INIT: one row for each second.
    Exactly 5 seconds gives 5 rows; exactly 10 gives 10. A partial final second
    is included and marked. These are recorded commands, not measured movement.
-   Ball actions include the detected colour, for example **Yellow ball detected,
-   drive toward it**. Loss is labelled **Yellow ball lost, stop and wait**.
-   Changes stay in order within each second. Search rows name the requested
-   colour. There is no candidate stage or frame counter.
+   Actions name the colour and distinguish real observations, temporary
+   predictions, expired estimates and the estimated stopping distance.
 
-One detection must still match the selected colour, meet **0.50 confidence** and
-come from a healthy, fresh pipeline 1 frame. The tracker then uses its existing
-brief target lock, but **predicted positions never authorize motion** in this
-mode. After following a ball, the first missing/rejected frame zeroes the motors,
-including at close range, without restarting search. Healthy target loss allows
-reacquisition; a camera fault ends the run
-and requires a new INIT/START. Motor directions and stored calibration are unchanged.
+During a healthy camera gap, the robot can continue toward the remembered
+coordinate with forward/turn requests capped at **0.10**, for at most **250ms
+or 3 inches / 7.62cm of travel since the last real observation**, whichever comes
+first. These limits apply to blind travel, not the whole approach. New accepted
+observations refresh them; re-reading the same image does not. After expiry it
+stops and waits without restarting search. Camera or Pinpoint faults end the
+run and require a new INIT/START. Projection rejects above-horizon rays and
+targets farther than 120 inches; the same-colour world-position match gate is 12 inches.
 
 The reusable distance-based controller and disabled Pinpoint planner retain
-their original pickup behavior. HiveRobot explicitly selects visible-target
-following for this branch's enabled OpMode.
+their original pickup behavior and three-frame default. HiveRobot explicitly
+selects one-frame coordinate tracking for this branch's enabled OpMode.
 
 ## Robot configuration and DECODE cross-check
 
 Calibration lives in `TeamCode/src/main/java/org/firstinspires/ftc/teamcode/hive/robot/RobotCalibration.java`.
 Lens-to-floor height is measured at **27.5 cm**. Tilt **25 degrees**, ball centre
-height **7.62 cm**, and pickup distance **40.64 cm** are temporary estimates.
+height **7.62 cm**, and camera forward/left offsets **0 / 0 cm** are estimates.
+The coordinate standoff is set in `HiveConfig.COORD_STOP_RANGE_IN` (16 inches).
+The reusable pickup helper retains its estimated 40.64cm pickup distance.
 Edit calibration and rebuild to change it.
-These distances do not gate or stop visible-target following. They still apply
-to the reusable distance-based helpers and disabled Pinpoint mode.
+The owner authorized estimates for this relative approach. Pinpoint calibration
+has not been physically verified, and `pinpointVerified` remains false.
+The disabled absolute-field collector still requires measured calibration and a starting pose.
 
 Checked against the owner's working local `../DECODE/DECODE/TeamCode/src/main/java/org/firstinspires/ftc/teamcode/TeleOp`
 and `pedroPathing/Constants.java` on 2026-10-22:
@@ -67,10 +71,9 @@ and `pedroPathing/Constants.java` on 2026-10-22:
   (-7.36 / 1.276 inches), pod type, encoder directions and `pinpoint` name.
   Its power cap is reduced from 1.0 to 0.3. This field mode is disabled.
 - Hive uses **left REVERSE, right FORWARD**, matching the working DECODE TeleOp.
-  The previous all-REVERSE setup inverted the right pair relative to that
-  reference. With the photographed turn command, this produced forward effort
-  in the reference command model. The current build is labelled **Hive v13
-  search then chase 2026-10-28** and preserves that direction fix.
+  The current build is labelled **Hive v15 coordinate search 2026-10-28**.
+- Active coordinate tracking uses the same DECODE Pinpoint pod offsets,
+  resolution and encoder directions, without enabling the Pedro path planner.
 - DECODE also operates `carrot`, `stanga` and `dreapta` collection servos.
   This branch leaves the intake off and does not reproduce that servo sequence.
 
@@ -89,17 +92,17 @@ or an untracked `local.properties` file.
 
 The test runner defaults to Android Studio's bundled JDK; pass `-JavaHome` if
 needed. It uses cached FTC12/Pedro dependencies, Android SDK 35 and disposable
-camera/motor fixtures, with no robot connection. On a fresh checkout, build
+camera/Pinpoint/motor fixtures, with no robot connection. On a fresh checkout, build
 first to populate the dependency cache.
 
 APK: `TeamCode/build/outputs/apk/debug/TeamCode-debug.apk`.
 
 After installation, confirm that only **Hive Ball Search** appears among this
 project's TeamCode routines. Check the live pipeline 1 feed, raised-wheel
-motor directions, left/right steering, stop on target loss and resume on a fresh
-detection in clear space. A visible ball inside the former pickup distance must
-still command forward movement; use STOP to end the test.
-Desktop tests cannot verify camera accuracy or physical pickup.
+motor directions and Pinpoint forward/left/rotation signs, then a slow approach
+in clear space. Briefly hide the ball and verify slow prediction followed by a
+stop on a prolonged loss; confirm it stops near the estimated standoff.
+Desktop tests cannot verify camera accuracy, physical stopping distance or pickup.
 
 ## Project layout
 

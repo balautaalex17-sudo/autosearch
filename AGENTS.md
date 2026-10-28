@@ -1,26 +1,35 @@
 # Active behavior: Hive Ball Search only
 
-2026-10-28 branch `alex-main`: the owner requested the complete camera search
-from `hive-camera-chase` on `alex-main`, including Downloads AutoTest
-driving on top of Hive detection. Hive Ball Search now uses visible-target
-following: fixed forward 0.25, turn=tx*0.0015 clamped to +/-0.4, existing wheel
-cap 0.45. Before the first accepted ball, rotate clockwise using the existing
-bounded search sweep. After following a ball, a missing/rejected detection
-(including a predicted lock) stops all wheels; resume on a real accepted
-detection. Do not start another search turn on target loss. No distance-based
-arrival stop, coast or pickup in this mode. Intake stays off.
-Keep Hive pipeline 1, colour/confidence/single-frame detection, target locking,
-camera-fault shutdown, 20-second budget, B/STOP and the full saved timeline.
-Angle-only following checks driveVerified without requiring range calibration.
-The reusable distance/pickup controller remains the default for direct library
-construction; HiveRobot.controller() explicitly enables this branch's mode.
-Pinpoint and distance-based wrapper behavior/calibration remain unchanged.
-This branch behavior supersedes the older direct-search/collection description below.
-2026-10-28: The owner requested 50% confidence. Keep camera pipeline 1's
-detector_conf=0.50 and HiveConfig.MIN_CONF=0.50 aligned.
-2026-10-28 correction: initial "no yellow ball detected, stop and wait" prevented
-searching. Restore initial search only; retain stop-on-loss after acquisition.
-The sweep is estimated from commanded turn time, not measured robot heading.
+2026-10-28 latest owner request on `alex-main`: one-frame confirmation followed
+by driving toward estimated ball coordinates. The owner explicitly said
+"no use estimates" when asked for camera measurements and Pinpoint verification.
+This supersedes the earlier angle-only following and three-frame restoration
+for the active OpMode. Keep confidence >=0.85; the reusable tracker default is
+three frames, but active coordinate mode explicitly selects one frame.
+
+HiveRobot initializes Pinpoint once in INIT using the DECODE pod settings.
+Wait for READY, use a relative origin, and stop on invalid/faulty odometry.
+Camera height stays measured at 27.5cm; tilt 25deg, ball centre 7.62cm and
+camera offsets 0/0cm are ESTIMATES. Do not set pinpointVerified or mark these
+as measured. The disabled absolute-field collector keeps its measured gates.
+
+Initial clockwise search retains the bounded command-time sweep. One valid
+selected-colour observation is projected onto the ball-height plane. Subsequent
+observations match the target in world coordinates, not stale image angles.
+Pinpoint motion updates relative range/bearing. Forward motion requires a
+bearing inside 15deg, uses at most 0.25, slows near the estimated 16in robot-centre
+standoff and stops there. During healthy missing detections, prediction is
+limited to 250ms OR 3in of travel since the last accepted real observation;
+forward/turn requests are capped at 0.10. These are blind-gap limits, not total
+approach distance. A duplicate camera frame cannot renew the estimate.
+After expiry, stop and wait for real reacquisition without restarting search.
+Keep intake off, wheel cap 0.45, camera-fault shutdown, 20-second budget, B/STOP,
+and the full saved timeline. Plain library construction retains distance/pickup.
+
+Camera pipeline 1 should use detector_conf=0.85. The camera was unreachable
+during this work; its last verified setting was 0.50. Java rejects detections
+below 0.85 regardless. Do not claim camera upload, APK installation or physical
+Pinpoint validation from local fixtures/builds.
 
 2026-10-22 correction: the owner reported forward pulses while saved telemetry
 requested a pure turn (+left/-right), then identified DECODE/DECODE/TeamCode/src/
@@ -50,8 +59,9 @@ requested estimates, and clarified that the goal is full Hive camera search,
 approach and intake collection. RobotCalibration now uses temporary upstream
 starting values of 25 degrees, 7.62 cm ball centre and 40.64 cm pickup distance,
 with geometryEstimated=true. Never call these measured or physically verified.
-Direct Hive Ball Search is enabled; Pinpoint remains blocked until measured
-geometry and its field calibration are provided. Search uses 0.45 power,
+Direct Hive Ball Search is enabled; the disabled absolute-field collector
+remains blocked until measured geometry and field calibration are provided.
+The latest relative-coordinate behavior is specified at the top. Search uses 0.45 power,
 approach up to 0.25 and wheel commands capped at 0.45. The three-second
 Hive Auto Drive Test and camera-free TeleOp experiment have been removed.
 Live healthy pipeline 1 frames remain required; camera failure ends the hunt.

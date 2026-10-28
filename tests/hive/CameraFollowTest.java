@@ -48,6 +48,18 @@ public final class CameraFollowTest {
             update();
         }
         void update() { control.update(); diagnostics.capture(control, null, null); }
+        void acquire(JSONObject... balls) {
+            frame(balls); wheels(0, 0, "First candidate holds all outputs");
+            check(tracker.getConfirmStreak() == 1 && !tracker.hasConfirmedTarget(), "First distinct frame is a candidate");
+            for (int i = 0; i < 5; i++) update();
+            wheels(0, 0, "Repeated frame cannot authorize following");
+            check(tracker.getConfirmStreak() == 1, "Repeated reads do not advance confirmation");
+            now += 80_000_000L;
+            frame(balls); wheels(0, 0, "Second distinct frame still holds");
+            now += 80_000_000L;
+            frame(balls);
+            check(tracker.hasConfirmedTarget() && tracker.getConfirmStreak() == 3, "Third distinct frame confirms the ball");
+        }
         void wheels(double left, double right, String why) {
             near(lf.power, left, why + " LF"); near(lb.power, left, why + " LB");
             near(rf.power, right, why + " RF"); near(rb.power, right, why + " RB");
@@ -66,11 +78,12 @@ public final class CameraFollowTest {
     }
     public static void main(String[] args) throws Exception {
         new RobotCalibration().apply();
+        check(HiveConfig.MIN_CONF == .85 && HiveConfig.CONFIRM_FRAMES == 3, "Restore 85% and three-frame defaults");
         Rig r = new Rig();
         r.frame(); r.wheels(.45, -.45, "Empty scene initially searches clockwise without forward power");
         check(r.control.getState() == BallChaseController.State.SEARCHING, "Initial search state");
         check(r.display().get("State").contains("No yellow ball detected, rotate right"), "Search action names the selected colour");
-        r.frame(ball(0, 20.8, 17, .97));
+        r.acquire(ball(0, 20.8, 17, .97));
         r.wheels(.2812, .2188, "Photographed off-axis ball drives forward with Downloads steering");
         int reads = r.reads;
         for (int i = 0; i < 5; i++) { r.update(); r.wheels(.2812, .2188, "Repeated fresh frame does not pulse"); }
@@ -83,7 +96,7 @@ public final class CameraFollowTest {
         check(r.display().get("Check").contains("No distance-based arrival stop"), "Live display explains the stopping rule");
 
         Rig close = new Rig();
-        close.frame(ball(0, 0, -20, .95)); close.wheels(.25, .25, "Close ball still visible: no arrival stop");
+        close.acquire(ball(0, 0, -20, .95)); close.wheels(.25, .25, "Close ball still visible: no arrival stop");
         check(close.tracker.getLast().distIn < HiveConfig.STOP_DIST, "Fixture really is within the old pickup distance");
         close.frame(); close.wheels(0, 0, "First missing frame stops even a nearby target");
         check(close.tracker.getLast() != null && close.tracker.getLast().predicted, "A remembered lock cannot authorize coast or turn");
@@ -91,31 +104,33 @@ public final class CameraFollowTest {
         long lock = HiveConfig.LOCK_LOST_MS;
         try { HiveConfig.LOCK_LOST_MS = 0; close.frame(); close.wheels(0, 0, "Expired lock stays stopped"); }
         finally { HiveConfig.LOCK_LOST_MS = lock; }
-        close.frame(ball(0, 0, -20, .95)); close.wheels(.25, .25, "First returning observation resumes motion");
+        close.acquire(ball(0, 0, -20, .95)); close.wheels(.25, .25, "An expired lock requires three new observations");
         check(close.control.getPickups() == 0 && close.control.getConfirmedPickups() == 0, "Loss and return never fabricate a pickup");
 
         Rig threshold = new Rig();
         threshold.frame(ball(1, 0, 10, .99));
         threshold.wheels(.45, -.45, "Wrong colour cannot end the initial search");
-        threshold.frame(ball(0, 0, 10, .499));
-        threshold.wheels(.45, -.45, "Below 50% cannot end the initial search");
         threshold.frame(ball(0, 0, 10, .50));
-        threshold.wheels(.25, .25, "A 50% detection is accepted on its first frame");
-        threshold.frame(ball(0, 0, 10, .499));
-        threshold.wheels(0, 0, "Below 50% stops even with a remembered target");
-        threshold.frame(ball(0, 0, 10, .50));
-        threshold.wheels(.25, .25, "Returning to 50% resumes on the first frame");
+        threshold.wheels(.45, -.45, "The former 50% threshold no longer accepts a target");
+        threshold.frame(ball(0, 0, 10, .849));
+        threshold.wheels(.45, -.45, "Below 85% cannot end the initial search");
+        threshold.acquire(ball(0, 0, 10, .85));
+        threshold.wheels(.25, .25, "Three detections at exactly 85% permit following");
+        threshold.frame(ball(0, 0, 10, .849));
+        threshold.wheels(0, 0, "Below 85% stops even with a remembered target");
+        threshold.frame(ball(0, 0, 10, .85));
+        threshold.wheels(.25, .25, "A fresh confirmed lock may resume on a real matching detection");
 
-        for (JSONObject rejected : new JSONObject[]{ball(1, 0, 10, .99), ball(0, 0, 10, .49)}) {
-            Rig gated = new Rig(); gated.frame(ball(0, 0, 10, .95)); gated.frame(rejected);
+        for (JSONObject rejected : new JSONObject[]{ball(1, 0, 10, .99), ball(0, 0, 10, .84)}) {
+            Rig gated = new Rig(); gated.acquire(ball(0, 0, 10, .95)); gated.frame(rejected);
             gated.wheels(0, 0, "Wrong colour or low confidence stops a running chase");
             gated.frame(ball(0, 0, 10, .95)); gated.wheels(.25, .25, "Accepted detection resumes after rejection");
         }
-        Rig red = new Rig(); red.tracker.setAllowedClasses(1); red.frame(ball(1, 0, 10, .96));
-        check(red.display().get("State").contains("Red ball detected, drive toward it"), "Selected red target is named correctly");
+        Rig red = new Rig(); red.tracker.setAllowedClasses(1); red.acquire(ball(1, 0, 10, .96));
+        check(red.display().get("State").contains("Red ball confirmed 3/3, drive toward it"), "Selected red target is named correctly");
 
         Rig many = new Rig();
-        many.frame(ball(0, 20, 10, .99), ball(0, -10, 0, .96)); many.wheels(.235, .265, "Hive chooses closest-looking ball, not the first row");
+        many.acquire(ball(0, 20, 10, .99), ball(0, -10, 0, .96)); many.wheels(.235, .265, "Hive chooses closest-looking ball, not the first row");
         many.frame(ball(0, 20, -5, .99), ball(0, -9, 1, .96)); many.wheels(.2365, .2635, "Hive keeps its original target when another appears closer");
         many.frame(ball(0, 20, -5, .99)); many.wheels(0, 0, "Losing the locked ball stops rather than following its prediction");
 
@@ -124,14 +139,14 @@ public final class CameraFollowTest {
         check(calibration.followProblem() == null && calibration.driveProblem() != null, "Angle following needs no range calibration; distance modes still do");
         calibration.apply();
         try {
-            Rig unknownRange = new Rig(); unknownRange.frame(ball(0, 0, 30, .95));
+            Rig unknownRange = new Rig(); unknownRange.acquire(ball(0, 0, 30, .95));
             check(Double.isNaN(unknownRange.tracker.getLast().distIn), "Fixture has no usable distance estimate");
             unknownRange.wheels(.25, .25, "Valid angle detection works without distance geometry");
         } finally { new RobotCalibration().apply(); }
         calibration.driveVerified = false;
         check(calibration.followProblem() != null, "Motor direction verification is still required");
 
-        Rig stale = new Rig(); stale.frame(ball(0, 0, 10, .95)); stale.raw.age = 201; stale.update();
+        Rig stale = new Rig(); stale.acquire(ball(0, 0, 10, .95)); stale.raw.age = 201; stale.update();
         stale.wheels(0, 0, "Stale camera stops all outputs");
         check(stale.control.isDone() && stale.control.getStopReason().equals("Camera fault"), "Camera failure ends the run");
         stale.frame(ball(0, 0, 10, .95)); stale.wheels(0, 0, "Camera recovery cannot restart a finished run");
@@ -139,9 +154,9 @@ public final class CameraFollowTest {
         scanFault.wheels(0, 0, "Stale camera also stops the initial search");
         check(scanFault.control.isDone() && scanFault.control.getStopReason().equals("Camera fault"), "Search camera fault ends the run");
         scanFault.frame(); scanFault.wheels(0, 0, "Camera recovery cannot restart the search");
-        Rig missing = new Rig(); missing.frame(ball(0, 0, 10, .95)); missing.raw = null; missing.update();
+        Rig missing = new Rig(); missing.acquire(ball(0, 0, 10, .95)); missing.raw = null; missing.update();
         missing.wheels(0, 0, "Missing camera result stops all outputs");
-        Rig aborted = new Rig(); aborted.frame(ball(0, 0, 10, .95)); aborted.control.abort();
+        Rig aborted = new Rig(); aborted.acquire(ball(0, 0, 10, .95)); aborted.control.abort();
         aborted.frame(ball(0, 0, 10, .95)); aborted.wheels(0, 0, "Caller STOP cannot restart on another detection");
         Rig scanAbort = new Rig(); scanAbort.frame(); scanAbort.control.abort();
         scanAbort.frame(); scanAbort.wheels(0, 0, "Caller STOP cancels the initial search");
@@ -175,16 +190,18 @@ public final class CameraFollowTest {
         Rig r = new Rig();
         for (int i = 0; i < seconds; i++) {
             r.now = 1_000_000_000L + i * 1_000_000_000L;
-            if (i == 0 || i == 2) r.frame(); else r.frame(ball(0, 0, 10, .95));
+            if (i == 0 || i == 2) r.frame();
+            else if (i == 1) r.acquire(ball(0, 0, 10, .95));
+            else r.frame(ball(0, 0, 10, .95));
         }
         r.now = 1_000_000_000L + seconds * 1_000_000_000L;
         r.diagnostics.endRun(); r.control.abort(); r.diagnostics.stopped("Driver Station STOP");
         Map<String, String> rows = r.display();
         check(rows.keySet().stream().filter(k -> k.startsWith("s=")).count() == seconds, "Full " + seconds + "-second timeline retained");
         check(rows.get("s=1").contains("No yellow ball detected, rotate right"), "Initial search second preserved");
-        check(rows.get("s=2").contains("Yellow ball detected, drive toward it"), "Approach preserved");
+        check(rows.get("s=2").contains("Yellow ball candidate 1/3") && rows.get("s=2").contains("Yellow ball confirmed 3/3, drive toward it"), "Confirmation and approach preserved");
         check(rows.get("s=3").contains("Yellow ball lost, stop and wait"), "Loss preserved");
-        check(rows.get("s=4").contains("Yellow ball detected, drive toward it"), "Reacquisition preserved");
+        check(rows.get("s=4").contains("Yellow ball reacquired, confirmed lock retained, drive toward it"), "Reacquisition preserved");
         r.wheels(0, 0, "Viewing the saved timeline keeps outputs zero");
     }
 }

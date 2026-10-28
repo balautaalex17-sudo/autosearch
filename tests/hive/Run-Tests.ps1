@@ -33,6 +33,8 @@ foreach($test in @('org.firstinspires.ftc.teamcode.hive.tests.IntegrationSafetyT
     if($LASTEXITCODE -ne 0){throw "Hive fixture failed: $test"}
 }
 $driveOutput=Join-Path $output 'full-auto-test'
+& (Join-Path $JavaHome 'bin\java.exe') -cp "$output;$classpath" org.firstinspires.ftc.teamcode.hive.tests.CoordinateTrackingTest
+if($LASTEXITCODE -ne 0){throw 'Coordinate tracking replay failed.'}
 New-Item -ItemType Directory -Path $driveOutput -Force | Out-Null
 $driveSources=@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'drive-fixtures') -Filter '*.java' | ForEach-Object FullName)
 $driveSources+=@(Join-Path $source 'robot\HiveAuto.java')

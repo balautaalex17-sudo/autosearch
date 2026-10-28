@@ -1,5 +1,7 @@
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import org.firstinspires.ftc.robotcore.external.navigation.*;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.*;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
@@ -21,7 +23,7 @@ import org.firstinspires.ftc.teamcode.hive.HiveConfig;
 /** Runs actual HiveAuto, HiveRobot, camera parser, tracker, chase controller and motor mapping. */
 public final class HiveAutoBehaviorTest {
     static int checks;
-    enum Scenario { FOLLOW, NO_GAMEPAD, BALL_LOSS, TIMEOUT, DISCONNECTED, WRONG_PIPELINE, LOSS, STALE, FROZEN, EMPTY, LOW_CONF, WRONG_COLOUR, INIT_STOP, B, STOP, ERROR }
+    enum Scenario { FOLLOW, NO_GAMEPAD, BALL_LOSS, LONG_LOSS, TIMEOUT, DISCONNECTED, WRONG_PIPELINE, LOSS, STALE, FROZEN, EMPTY, LOW_CONF, WRONG_COLOUR, PINPOINT_MISSING, PINPOINT_NOT_READY, PINPOINT_LOSS, PINPOINT_NAN, PINPOINT_JUMP, PINPOINT_READ_ERROR, INIT_STOP, B, STOP, ERROR }
     static class Result extends LLResult {
         final long age;
         Result(JSONObject json,long age) { super(json); this.age=age; }
@@ -38,7 +40,8 @@ public final class HiveAutoBehaviorTest {
         @Override public LLResult getLatestResult() {
             check(isConnected() && !stopped,"Only read live camera during hunt");
             int i=LinearOpMode.index;
-            boolean visible=i>=2 && scenario!=Scenario.EMPTY && !(scenario==Scenario.BALL_LOSS && i>=9 && i<13);
+            boolean visible=i>=2 && scenario!=Scenario.EMPTY && !(scenario==Scenario.BALL_LOSS && i>=9 && i<13)
+                    && !(scenario==Scenario.LONG_LOSS && i>=9);
             try {
                 JSONObject raw=new JSONObject().put("pID",scenario==Scenario.WRONG_PIPELINE?0:1)
                         .put("pTYPE","pipe_neuralDetector").put("ts",scenario==Scenario.FROZEN&&i>=9?109:100+i)
@@ -50,7 +53,7 @@ public final class HiveAutoBehaviorTest {
                     RobotCalibration c=new RobotCalibration();
                     double ty=c.cameraPitchDeg-Math.toDegrees(Math.atan((c.cameraHeightCm-c.ballCenterCm)/distanceCm));
                     raw.getJSONArray("Detector").put(new JSONObject().put("class",scenario==Scenario.WRONG_COLOUR?"red_nectar":"yellow_pollen")
-                            .put("classID",scenario==Scenario.WRONG_COLOUR?1:0).put("conf",scenario==Scenario.LOW_CONF?.49:.95)
+                            .put("classID",scenario==Scenario.WRONG_COLOUR?1:0).put("conf",scenario==Scenario.LOW_CONF?.84:.95)
                             .put("tx",tx).put("ty",ty).put("ta",2));
                 }
                 return new Result(raw,scenario==Scenario.STALE && i>=9?201:0);
@@ -60,6 +63,41 @@ public final class HiveAutoBehaviorTest {
         @Override public boolean pipelineSwitch(int index) { pipeline=index;return true; }
         @Override public synchronized void start() { started=true; }
         @Override public synchronized void stop() { stopped=true; }
+    }
+    static class Pinpoint extends GoBildaPinpointDriver {
+        final Scenario scenario;
+        int resets,updates;
+        boolean offsets,resolution,directions;
+        Pinpoint(Scenario scenario) {
+            super((I2cDeviceSynchSimple)Proxy.newProxyInstance(I2cDeviceSynchSimple.class.getClassLoader(),
+                    new Class<?>[]{I2cDeviceSynchSimple.class},(p,m,a)->{
+                        if(m.getName().equals("enableWriteCoalescing") || m.getName().equals("setI2cAddress"))return null;
+                        throw new AssertionError("Unexpected I2C access: "+m.getName());
+                    }),false);
+            this.scenario=scenario;
+        }
+        @Override public void setOffsets(double x,double y,DistanceUnit unit) {
+            offsets=x==-7.36 && y==1.276 && unit==DistanceUnit.INCH;
+        }
+        @Override public void setEncoderResolution(GoBildaOdometryPods pod) {resolution=pod==GoBildaOdometryPods.goBILDA_4_BAR_POD;}
+        @Override public void setEncoderDirections(EncoderDirection x,EncoderDirection y) {
+            directions=x==EncoderDirection.FORWARD && y==EncoderDirection.REVERSED;
+        }
+        @Override public void resetPosAndIMU() {check(!LinearOpMode.started,"Pinpoint reset occurs only in INIT");resets++;}
+        @Override public void update() {
+            updates++;
+            if(scenario==Scenario.PINPOINT_READ_ERROR && LinearOpMode.index>=9)throw new IllegalStateException("disposable read failure");
+        }
+        @Override public DeviceStatus getDeviceStatus() {
+            if(scenario==Scenario.PINPOINT_NOT_READY)return DeviceStatus.CALIBRATING;
+            if(scenario==Scenario.PINPOINT_LOSS && LinearOpMode.index>=9)return DeviceStatus.FAULT_NO_PODS_DETECTED;
+            return DeviceStatus.READY;
+        }
+        @Override public Pose2D getPosition() {
+            double x=scenario==Scenario.PINPOINT_NAN && LinearOpMode.index>=9?Double.NaN
+                    :scenario==Scenario.PINPOINT_JUMP && LinearOpMode.index>=9?100:0;
+            return new Pose2D(DistanceUnit.INCH,x,0,AngleUnit.RADIANS,0);
+        }
     }
     static class Motor {
         double power;
@@ -86,6 +124,7 @@ public final class HiveAutoBehaviorTest {
         Map<String,Motor> motors=new LinkedHashMap<>();
         for(String name:new String[]{"leftfront","rightfront","leftrear","rightrear","motor_intake"}) motors.put(name,new Motor());
         Camera camera=new Camera(scenario);
+        Pinpoint pinpoint=new Pinpoint(scenario);
         List<String> logs=new ArrayList<>();
         boolean[] retained={false};
         HiveAuto auto=new HiveAuto() {
@@ -99,13 +138,17 @@ public final class HiveAutoBehaviorTest {
         auto.hardwareMap=new HardwareMap(null,null) {
             @Override public <T>T get(Class<? extends T> type,String name) {
                 if(type==Limelight3A.class && name.equals("limelight"))return type.cast(camera);
-                check(type==DcMotorEx.class && motors.containsKey(name),"Only configured drive/intake motors and camera requested");
+                if(type==GoBildaPinpointDriver.class && name.equals("pinpoint")) {
+                    if(scenario==Scenario.PINPOINT_MISSING)throw new IllegalArgumentException("missing pinpoint");
+                    return type.cast(pinpoint);
+                }
+                check(type==DcMotorEx.class && motors.containsKey(name),"Only configured motors, camera and Pinpoint requested");
                 return type.cast(motors.get(name).device);
             }
         };
         Map<String,Object> display=new LinkedHashMap<>();
         Set<String> pendingCaptions=new HashSet<>();
-        boolean[] observed=new boolean[6]; // waiting, approach, search, final result, ball loss, reacquisition
+        boolean[] observed=new boolean[8]; // waiting, approach, search, final result, prediction, reacquisition, arrival, expired
         Set<String> pages=new HashSet<>();
         auto.telemetry=(Telemetry)Proxy.newProxyInstance(Telemetry.class.getClassLoader(),new Class<?>[]{Telemetry.class},(p,m,a)->{
             switch(m.getName()) {
@@ -128,23 +171,29 @@ public final class HiveAutoBehaviorTest {
                     if(!LinearOpMode.started || display.containsKey("Stopped")) {
                         for(Motor motor:motors.values())check(motor.power==0,"All outputs zero in INIT and after completion");
                     } else {
-                        check(intake==0,"Reference-style following never runs the intake");
+                        check(intake==0,"Coordinate approach never runs the intake");
                         if(lf==0 && rf==0)observed[0]=true;
                         if(lf>0 && rf>0)observed[1]=true;
-                        if(lf>0 && rf<0) {
+                        if(lf==.45 && rf==-.45) {
                             observed[2]=true;
                             check(lf==.45 && rf==-.45 && motors.get("leftrear").power==.45
                                     && motors.get("rightrear").power==-.45,"Search commands a pure clockwise turn on all four wheels");
                         }
                         int i=LinearOpMode.index;
-                        if(scenario==Scenario.FOLLOW || scenario==Scenario.NO_GAMEPAD || scenario==Scenario.BALL_LOSS) {
-                            boolean visible=i>=2 && !(scenario==Scenario.BALL_LOSS && i>=9 && i<13);
-                            double turn=i<2?.45:!visible?0:(i<5?20:i<8?10:0)*.0015;
-                            double forward=visible?.25:0;
-                            check(Math.abs(lf-(forward+turn))<1e-9 && Math.abs(rf-(forward-turn))<1e-9,
-                                    "Full OpMode searches first, then uses Downloads wheel powers and stops on loss");
-                            if(scenario==Scenario.BALL_LOSS && i>=9 && i<13)observed[4]=true;
-                            if(scenario==Scenario.BALL_LOSS && i>=13 && lf==.25 && rf==.25)observed[5]=true;
+                        if(scenario==Scenario.FOLLOW || scenario==Scenario.NO_GAMEPAD || scenario==Scenario.BALL_LOSS || scenario==Scenario.LONG_LOSS) {
+                            if(i==2) check(lf==.08 && rf==-.08,"First accepted frame replaces search with steering toward coordinate target");
+                            if(i==5)check(lf>0 && rf>0,"Forward motion starts once target is inside drive angle");
+                            if((scenario==Scenario.BALL_LOSS || scenario==Scenario.LONG_LOSS) && i==9) {
+                                check(Math.abs(lf-.10)<1e-9 && Math.abs(rf-.10)<1e-9,"First healthy empty frame uses bounded prediction");
+                                observed[4]=true;
+                            }
+                            if(scenario==Scenario.BALL_LOSS && i==13 && lf>0 && rf>0)observed[5]=true;
+                            if(scenario!=Scenario.LONG_LOSS && i>=14) {
+                                check(lf==0 && rf==0,"Stop at estimated standoff even while ball remains visible");observed[6]=true;
+                            }
+                            if(scenario==Scenario.LONG_LOSS && i>=50) {
+                                check(lf==0 && rf==0,"Expired estimate stays stopped, without restarting search");observed[7]=true;
+                            }
                         }
                         for(String name:new String[]{"leftfront","rightfront","leftrear","rightrear"})
                             check(Math.abs(motors.get(name).power)<=.45,"Drive stays within normal autonomous power cap");
@@ -178,6 +227,8 @@ public final class HiveAutoBehaviorTest {
             check(motor.brake==DcMotor.ZeroPowerBehavior.BRAKE && motor.mode==DcMotor.RunMode.RUN_WITHOUT_ENCODER,"Hardware initialized");
         }
         check(camera.started&&camera.stopped&&camera.pipeline==1&&camera.pollRate==100,"Real Hive hardware setup and cleanup");
+        if(scenario!=Scenario.PINPOINT_MISSING)check(pinpoint.offsets && pinpoint.resolution && pinpoint.directions
+                && pinpoint.resets==1 && pinpoint.updates>0,"Pinpoint uses DECODE settings and one INIT reset");
         check(retained[0],"Every exit retains diagnostics for the SDK stopped screen");
         String reason=String.valueOf(display.get("Stopped"));
         if(scenario!=Scenario.ERROR) {
@@ -187,21 +238,24 @@ public final class HiveAutoBehaviorTest {
             check(lastLog.contains("attempts/sensor/failed=") && lastLog.contains("lastTarget="),"Logs retain counts and historical target independently of the selected page");
             check(pages.size()==1,"Finished timeline remains fixed even with D-pad input");
         }
-        if(scenario==Scenario.FOLLOW||scenario==Scenario.NO_GAMEPAD||scenario==Scenario.BALL_LOSS) {
+        if(scenario==Scenario.FOLLOW||scenario==Scenario.NO_GAMEPAD||scenario==Scenario.BALL_LOSS||scenario==Scenario.LONG_LOSS) {
             check(observed[2]&&observed[1]&&observed[3],"Search, follow and STOP sequence");
-            check(reason.equals("Driver Station STOP"),"Visible ball does not trigger an automatic distance/pickup stop");
+            check(reason.equals("Driver Station STOP"),"Arrival/loss hold remains responsive until STOP");
             check(logs.get(logs.size()-1).contains("attempts/sensor/failed=0/0/0"),"Following never fabricates pickup attempts");
             check(display.keySet().stream().anyMatch(key->key.startsWith("s=1")),"Timeline retains the beginning of the autonomous run");
             check(display.values().stream().anyMatch(value->String.valueOf(value).contains("No yellow ball detected, rotate right")),"Saved timeline retains the initial search");
-            check(display.values().stream().anyMatch(value->String.valueOf(value).contains("Yellow ball detected, drive toward it")),"Saved timeline retains the selected ball colour and approach");
+            check(display.values().stream().anyMatch(value->String.valueOf(value).contains("Yellow ball detected in one frame")),"Saved timeline records one-frame coordinate acceptance");
+            if(scenario!=Scenario.LONG_LOSS)check(observed[6],"Approach stops near estimated target");
             if(scenario==Scenario.BALL_LOSS) {
-                check(observed[4]&&observed[5],"Visible loss stops immediately and reacquisition resumes in the full OpMode");
-                check(display.values().stream().anyMatch(value->String.valueOf(value).contains("Yellow ball lost, stop and wait")),"Full-run timeline retains the brief loss");
+                check(observed[4]&&observed[5],"Brief loss predicts and real reacquisition corrects in the full OpMode");
+                check(display.values().stream().anyMatch(value->String.valueOf(value).contains("Yellow ball lost briefly, estimate retained")),"Full-run timeline retains prediction");
             }
+            if(scenario==Scenario.LONG_LOSS)check(observed[4]&&observed[7],"Long loss transitions from prediction to stop");
             if(scenario==Scenario.NO_GAMEPAD)check(String.valueOf(display.get("View")).contains("full timeline"),"Full finished timeline needs no gamepad");
         } else if(scenario==Scenario.TIMEOUT) {
             check(observed[1]&&reason.equals("Hunt time limit reached"),"Whole-run deadline still ends visible-target following");
-        } else if(scenario==Scenario.DISCONNECTED || scenario==Scenario.WRONG_PIPELINE) {
+        } else if(scenario==Scenario.DISCONNECTED || scenario==Scenario.WRONG_PIPELINE
+                || scenario==Scenario.PINPOINT_MISSING || scenario==Scenario.PINPOINT_NOT_READY) {
             check(!observed[0]&&!observed[1]&&!observed[2]&&reason.startsWith("Run blocked:"),"Camera gate prevents all automatic motion");
             check("No run started".equals(display.get("Run")),"Blocked start does not fabricate a run timeline");
         } else if(scenario==Scenario.LOSS || scenario==Scenario.STALE || scenario==Scenario.FROZEN) {
@@ -210,7 +264,9 @@ public final class HiveAutoBehaviorTest {
         } else if(scenario==Scenario.EMPTY||scenario==Scenario.LOW_CONF||scenario==Scenario.WRONG_COLOUR) {
             check(observed[2]&&!observed[1],"Empty/rejected detections search without forward approach");
             check(display.values().stream().anyMatch(value->String.valueOf(value).contains("No yellow ball detected, rotate right")),"Rejected detections retain the search action in the timeline");
-            check(logs.get(logs.size()-1).contains("lastTarget=No target in this frame"),"Search history cannot report rejected detections as chase targets");
+            check(logs.get(logs.size()-1).contains("lastTarget=No usable coordinate target"),"Search history cannot report rejected detections as chase targets");
+        } else if(scenario==Scenario.PINPOINT_LOSS || scenario==Scenario.PINPOINT_NAN || scenario==Scenario.PINPOINT_JUMP || scenario==Scenario.PINPOINT_READ_ERROR) {
+            check(observed[1] && reason.contains("Pinpoint"),"Odometry fault stops actual OpMode after approach");
         } else if(scenario==Scenario.INIT_STOP) {
             check(!observed[0]&&!observed[1]&&!observed[2]&&reason.equals("Stopped before START"),"STOP in INIT never commands motion and retains its reason");
             check("No run started".equals(display.get("Run")),"Time waiting in INIT is excluded from run seconds");
@@ -227,7 +283,7 @@ public final class HiveAutoBehaviorTest {
                 run(scenario);
             }
         } finally {HiveConfig.HUNT_BUDGET_SEC=budget;}
-        System.out.println("PASS: "+checks+" full HiveAuto visible-target following and shutdown checks; no physical robot.");
+        System.out.println("PASS: "+checks+" full HiveAuto coordinate approach and shutdown checks; no physical robot.");
     }
     static void check(boolean ok,String message){checks++;if(!ok)throw new AssertionError(message);}
 }

@@ -1,6 +1,6 @@
 /*
- * BallChaseController - no-odometry ball chase, packaged as a reusable tool
- * instead of an OpMode (SEARCHING -> CHASING -> COASTING -> PICKUP -> DONE).
+ * BallChaseController - reusable ball chase with optional coordinate tracking.
+ * Default distance mode: SEARCHING -> CHASING -> COASTING -> PICKUP -> DONE.
  * Class docs moved to MODULES.md (#ballchasecontroller).
  */
 package org.firstinspires.ftc.teamcode.hive;
@@ -40,6 +40,8 @@ public class BallChaseController {
     private int maxPickups = 0;                           // 0 = unlimited
     private PickupConfirmer pickConfirm = null;
     private boolean followVisibleTarget, followedBall;
+    private RobotPoseSource poseSource;
+    private final CoordinateTarget coordinateTarget = new CoordinateTarget();
 
     private final ElapsedTime lastSeen = new ElapsedTime();
     private final ElapsedTime pickupTimer = new ElapsedTime();
@@ -79,6 +81,16 @@ public class BallChaseController {
     /** Search for the first ball, then use Downloads-style following with stop on loss. */
     public void setFollowVisibleTarget(boolean enabled) { followVisibleTarget = enabled; }
     public boolean followsVisibleTarget() { return followVisibleTarget; }
+    /** One accepted image anchors a short-lived target; odometry updates its relative bearing/range. */
+    public void setCoordinateTracking(RobotPoseSource source) {
+        if (source == null) throw new IllegalArgumentException("Coordinate tracking needs Pinpoint");
+        poseSource = source;
+        followVisibleTarget = true;
+        tracker.requireConfirmation(1);
+    }
+    public boolean tracksCoordinates() { return poseSource != null; }
+    public String getCoordinateTarget() { return coordinateTarget.describe(clock.getAsLong()); }
+    public Integer getCoordinateClass() { return coordinateTarget.hasTarget() ? coordinateTarget.colour() : null; }
     public int getConfirmedPickups() { return confirmedPickups; }
     public int getPickups()           { return pickups; }
     public int getFailedPickups()     { return failedPickups; }
@@ -118,6 +130,7 @@ public class BallChaseController {
         searchingWas = false;
         candidateHold = false;
         followedBall = false;
+        coordinateTarget.reset();
         state = State.SEARCHING;
     }
 
@@ -127,6 +140,7 @@ public class BallChaseController {
         drive("Stop requested; zero outputs", 0, 0, 0);
         setIntake(0);
         tracker.reset();
+        coordinateTarget.reset();
         searchingWas = false;
         candidateHold = false;
         state = State.IDLE;
@@ -159,7 +173,16 @@ public class BallChaseController {
         }
         BallTracker.Sighting s = tracker.update();
         if (!tracker.isSourceHealthy()) { finish("Camera fault"); return; }
+        if (tracksCoordinates()) {
+            followCoordinates();
+            return;
+        }
         if (followVisibleTarget) {
+            if (s == null && holdForCandidate(now)) {
+                state = State.WAITING;
+                return;
+            }
+            candidateHold = false;
             followVisibleBall(s);
             return;
         }
@@ -171,22 +194,7 @@ public class BallChaseController {
         }
 
         if (s == null) {
-            if (tracker.getConfirmStreak() > 0) {
-                if (!candidateHold || tracker.getFrame()!=candidateFrame) {
-                    candidateAt=now;
-                    candidateFrame=tracker.getFrame();
-                }
-                candidateHold=true;
-                drive("Hold: confirming target on distinct frames", 0, 0, 0);
-                setIntake(0);
-                return;
-            }
-            if (candidateHold && (now-candidateAt)/1e6 < HiveConfig.CANDIDATE_LOST_HOLD_MS) {
-                drive("Hold: candidate briefly lost; stay stopped and recheck", 0, 0, 0);
-                setIntake(0);
-                return;
-            }
-            candidateHold=false;
+            if (holdForCandidate(now)) return;
             noTarget();
             return;
         }
@@ -280,6 +288,65 @@ public class BallChaseController {
     }
 
     /* ---------------- states ---------------- */
+
+    private void followCoordinates() {
+        setIntake(0);
+        RobotPoseSource.Sample pose = poseSource.read();
+        long now = clock.getAsLong(); // read must finish before its age is checked
+        if (!tracker.isSourceHealthy()) { finish("Camera fault"); return; }
+        String fault = coordinateTarget.update(pose, tracker.getGatedDetections(),
+                tracker.getFrame(), tracker.getStalenessMs(), now);
+        if (fault != null) { finish(fault); return; }
+        if (!coordinateTarget.hasTarget()) {
+            if (!followedBall) { state = State.SEARCHING; searchTurn(); }
+            else {
+                state = State.WAITING;
+                drive("Hold: coordinate estimate expired; wait for a real ball", 0, 0, 0);
+            }
+            return;
+        }
+        followedBall = true;
+        double distance = coordinateTarget.range;
+        double bearing = coordinateTarget.bearingDeg;
+        if (distance <= HiveConfig.COORD_STOP_RANGE_IN) {
+            state = State.WAITING;
+            drive("Hold: estimated stopping distance reached", 0, 0, 0);
+            return;
+        }
+        double turn = Range.clip(bearing * HiveConfig.FOLLOW_TURN_KP,
+                -HiveConfig.FOLLOW_MAX_TURN, HiveConfig.FOLLOW_MAX_TURN);
+        if (Math.abs(bearing) < HiveConfig.AIM_TOL_DEG) turn = 0;
+        else if (Math.abs(turn) < HiveConfig.MIN_TURN) turn = Math.copySign(HiveConfig.MIN_TURN, bearing);
+        double cap = coordinateTarget.visible ? HiveConfig.FOLLOW_FORWARD_POWER : HiveConfig.COORD_PREDICT_POWER;
+        double forward = Math.abs(bearing) < HiveConfig.DRIVE_MIN_TX
+                ? Range.clip((distance - HiveConfig.COORD_STOP_RANGE_IN) * HiveConfig.DRIVE_KP, 0, cap) : 0;
+        // During a camera gap, both translation and steering use reduced power.
+        if (!coordinateTarget.visible) turn = Range.clip(turn, -cap, cap);
+        state = State.CHASING;
+        drive(coordinateTarget.visible ? "Coordinate: seen ball; approach estimated position"
+                : "Coordinate: predicted ball; short slow approach", forward, 0, turn);
+    }
+
+    /** Both drive modes pause while confirming a candidate instead of rotating past it. */
+    private boolean holdForCandidate(long now) {
+        if (tracker.getConfirmStreak() > 0) {
+            if (!candidateHold || tracker.getFrame()!=candidateFrame) {
+                candidateAt=now;
+                candidateFrame=tracker.getFrame();
+            }
+            candidateHold=true;
+            drive("Hold: confirming target on distinct frames", 0, 0, 0);
+            setIntake(0);
+            return true;
+        }
+        if (candidateHold && (now-candidateAt)/1e6 < HiveConfig.CANDIDATE_LOST_HOLD_MS) {
+            drive("Hold: candidate briefly lost; stay stopped and recheck", 0, 0, 0);
+            setIntake(0);
+            return true;
+        }
+        candidateHold=false;
+        return false;
+    }
 
     private void followVisibleBall(BallTracker.Sighting s) {
         setIntake(0);
@@ -400,6 +467,7 @@ public class BallChaseController {
                     : String.format(Locale.US, "tx=%+.1f ty=%+.1f range=%.1f cm cls=%d conf=%.2f%s",
                             s.txDeg, s.tyDeg, s.distIn * 2.54, s.classId, s.confidence,
                             s.predicted ? " (predicted)" : "");
+            if (tracksCoordinates()) targetAtLastMovement = getCoordinateTarget();
         }
     }
 

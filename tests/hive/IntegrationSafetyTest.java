@@ -82,13 +82,15 @@ public final class IntegrationSafetyTest {
         check(Math.abs(HiveConfig.CAM_H-27.5/2.54)<1e-9, "cm converted to inches once");
         check(HiveConfig.MAX_FWD==.25 && HiveConfig.SEARCH_TURN==.45 && HiveConfig.MAX_WHEEL_POWER==.45,
                 "normal current-robot autonomous power with bounded wheel commands");
-        check(HiveConfig.CONFIRM_FRAMES==1 && HiveConfig.MIN_CONF==.50, "first valid frame accepted at the requested 50% confidence threshold");
+        check(HiveConfig.CONFIRM_FRAMES==3 && HiveConfig.MIN_CONF==.85, "production detection defaults");
         check(HiveConfig.LIMELIGHT_PIPELINE==1, "Hive uses separate camera pipeline");
         check(c.fieldProblem()!=null, "field navigation needs Pinpoint calibration");
         c.pinpointVerified=true; c.cameraForwardCm=0; c.cameraLeftCm=0;
         c.startXIn=24; c.startYIn=24; c.startHeadingDeg=0;
         check(c.fieldProblem()!=null,"estimated geometry cannot enable Pinpoint even with other fields filled");
         c.geometryEstimated=false;
+        check(c.fieldProblem()!=null,"estimated camera offsets still block absolute field collection");
+        c.cameraOffsetsEstimated=false;
         check(c.fieldProblem()==null, "complete field configuration accepted");
         c.startXIn=Double.NaN;
         check(c.fieldProblem()!=null, "NaN pose rejected");
@@ -131,7 +133,7 @@ public final class IntegrationSafetyTest {
     }
     static void confirmationAndLock() {
         RobotHarness.ScriptedSource source=new RobotHarness.ScriptedSource();
-        BallTracker tracker=new BallTracker(source); tracker.requireConfirmation(3); tracker.setAllowedClasses(0);
+        BallTracker tracker=new BallTracker(source); tracker.setAllowedClasses(0);
         BallTracker.RawDet ball=new BallTracker.RawDet(0,5,-20,.95,2);
         source.feed(Collections.singletonList(ball)); check(tracker.update()==null, "frame one held");
         for(int i=0;i<20;i++) check(tracker.update()==null, "repeated frame cannot confirm");
@@ -154,7 +156,7 @@ public final class IntegrationSafetyTest {
         final BallChaseController controller=new BallChaseController(tracker,lf,rf,lb,rb,intake);
         Rig(){tracker.setAllowedClasses(0);controller.setMaxPickups(1);controller.start();}
         void see(double tx,double ty) {source.feed(Collections.singletonList(new BallTracker.RawDet(0,tx,ty,.95,2)));controller.update();}
-        void confirm(double tx,double ty) {for(int i=0;i<Math.max(1,tracker.getConfirmationFrames());i++) see(tx,ty);}
+        void confirm(double tx,double ty) {for(int i=0;i<3;i++) see(tx,ty);}
         boolean stopped(){return lf.power==0&&rf.power==0&&lb.power==0&&rb.power==0&&intake.power==0;}
     }
     static void motorBehavior() throws Exception {
@@ -164,16 +166,9 @@ public final class IntegrationSafetyTest {
                 && r.lb.direction==DcMotorSimple.Direction.REVERSE && r.rb.direction==DcMotorSimple.Direction.FORWARD, "working DECODE direction mapping");
         r.source.feed(Collections.emptyList());r.controller.update();
         check(r.lf.power>0 && r.rf.power<0 && r.lb.power>0 && r.rb.power<0, "empty scene searches clockwise");
-        for(BallTracker.RawDet rejected:new BallTracker.RawDet[]{
-                new BallTracker.RawDet(0,5,-20,.49,2),new BallTracker.RawDet(1,5,-20,.95,2),
-                new BallTracker.RawDet(0,Double.NaN,-20,.95,2)}) {
-            r.source.feed(Collections.singletonList(rejected));r.controller.update();
-            check(!r.tracker.hasConfirmedTarget()&&r.controller.getCommandedForward()==0&&r.intake.power==0,
-                    "one-frame detection still rejects low confidence, wrong colour and malformed angles");
-        }
-        r.see(5,-20);check(r.tracker.hasConfirmedTarget()&&r.lf.power>r.rf.power&&r.rf.power>0,
-                "first valid detection immediately replaces search with approach");
-        r.controller.update();check(r.lf.power>r.rf.power&&r.rf.power>0,"re-reading a healthy frame does not re-enter a confirmation hold");
+        r.see(5,-20);check(r.stopped(), "hold during candidate confirmation");
+        r.see(5,-20);check(r.stopped(), "still hold at two frames");
+        r.see(5,-20);check(r.lf.power>r.rf.power && r.rf.power>0, "positive tx curves right while advancing");
         check(Math.max(r.lf.power,r.rf.power)<=HiveConfig.MAX_WHEEL_POWER, "wheel power cap");
         r.source.staleness=201;r.controller.update();check(r.stopped() && r.controller.isDone(), "camera fault stops chassis and intake");
         check(r.controller.getStopReason().equals("Camera fault"), "camera stop is distinguished from normal completion");
@@ -224,8 +219,6 @@ public final class IntegrationSafetyTest {
         hunt.start();rig.source.staleness=201;hunt.update();
         check(hunt.isDone()&&rig.drivetrain.breakCalls>0,"Pedro cancels path on camera fault");
         long settle=HiveConfig.SETTLE_MS,scan=HiveConfig.SCAN_MS;
-        int confirmation=HiveConfig.CONFIRM_FRAMES;
-        HiveConfig.CONFIRM_FRAMES=3; // Exercise the follower's optional multi-frame configuration.
         HiveConfig.SETTLE_MS=0;HiveConfig.SCAN_MS=20;
         try {
             RobotHarness repeated=new RobotHarness();BallChaseFollower h=new BallChaseFollower(repeated.follower,repeated.newTracker(),null);
@@ -236,7 +229,7 @@ public final class IntegrationSafetyTest {
             check(h.getState()!=BallChaseFollower.State.TRAVEL && h.getState()!=BallChaseFollower.State.CHASE,
                     "one repeated frame cannot create a confirmed field target");
             h.abort();
-        } finally {HiveConfig.SETTLE_MS=settle;HiveConfig.SCAN_MS=scan;HiveConfig.CONFIRM_FRAMES=confirmation;}
+        } finally {HiveConfig.SETTLE_MS=settle;HiveConfig.SCAN_MS=scan;}
     }
     static void pickupSensorEdges() {
         boolean[] blocked={true};
@@ -249,7 +242,7 @@ public final class IntegrationSafetyTest {
         beam.reset();check(!beam.isBallInIntake(),"new run discards old confirmation");
     }
     static void wrapperConfirmedRun() throws Exception {
-        Rig r=new Rig();r.tracker.requireConfirmation(3);Drive w=new Drive(r);
+        Rig r=new Rig();Drive w=new Drive(r);
         w.yellows().grabUpTo(1).within(2);w.start();
         BallTracker.RawDet ball=new BallTracker.RawDet(0,0,-55,.95,2);
         r.source.feed(Collections.singletonList(ball));w.update();

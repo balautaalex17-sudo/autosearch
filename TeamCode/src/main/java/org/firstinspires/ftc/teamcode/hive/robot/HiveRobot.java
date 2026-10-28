@@ -21,6 +21,7 @@ public final class HiveRobot implements AutoCloseable {
     public final BallTracker tracker;
     public final RobotCalibration calibration;
     public final PickupConfirmer pickupConfirmer;
+    private RobotPoseSource coordinatePose;
 
     public HiveRobot(HardwareMap map) {
         calibration = new RobotCalibration();
@@ -55,12 +56,26 @@ public final class HiveRobot implements AutoCloseable {
     }
 
     public BallChaseController controller() {
-        String issue = calibration.followProblem();
+        String issue = coordinateProblem();
         if (issue != null) throw new IllegalStateException(issue);
         BallChaseController c = new BallChaseController(tracker, drive.leftfront, drive.rightfront,
                 drive.leftback, drive.rightback, intake);
-        c.setFollowVisibleTarget(true);
+        c.setCoordinateTracking(coordinatePose);
         return c;
+    }
+
+    /** Called once in INIT, before START, while every motor is stopped. */
+    public void initCoordinateTracking(HardwareMap map) {
+        if (coordinatePose == null) coordinatePose = new PinpointPoseSource(map);
+        tracker.requireConfirmation(1);
+    }
+
+    public String coordinateProblem() {
+        String issue = calibration.coordinateProblem();
+        if (issue != null) return issue;
+        if (coordinatePose == null) return "Pinpoint has not been initialized";
+        RobotPoseSource.Sample pose = coordinatePose.read();
+        return pose == null ? "No Pinpoint pose" : pose.problem(System.nanoTime());
     }
 
     public MecanumWrangler mecanum() {

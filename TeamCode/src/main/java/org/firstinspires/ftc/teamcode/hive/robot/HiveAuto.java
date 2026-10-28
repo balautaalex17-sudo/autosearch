@@ -9,9 +9,10 @@ import com.qualcomm.robotcore.util.RobotLog;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.teamcode.hive.*;
 
-/** Follow visible Hive detections. The disabled subclass retains the DECODE Pinpoint planner. */
+/** Relative coordinate approach. The disabled subclass retains the absolute-field collection planner. */
 @Autonomous(name = "Hive Ball Search", group = "Hive")
 public class HiveAuto extends LinearOpMode {
+    /** Legacy flag for the disabled absolute-field planner; direct approach also reads Pinpoint. */
     protected boolean usesPinpoint() { return false; }
 
     protected void logDiagnostic(String message) { RobotLog.ii("HiveDiagnostics", "%s", message); }
@@ -38,6 +39,8 @@ public class HiveAuto extends LinearOpMode {
                     robot.drive.leftback,robot.drive.rightback,robot.intake,robot.pickupConfirmer!=null,robot.calibration.geometryEstimated);
             diagnostics.setTravelScale(robot.calibration.driveCmPerTick);
             diagnostics.setFollowVisibleTarget(!usesPinpoint());
+            diagnostics.setCoordinateTracking(!usesPinpoint());
+            if (!usesPinpoint()) robot.initCoordinateTracking(hardwareMap);
             robot.startCamera();
             int color = 0, goal = 1;
             boolean a = false, up = false, down = false;
@@ -48,11 +51,11 @@ public class HiveAuto extends LinearOpMode {
                 diagnostics.setGoal(goal);
                 diagnostics.navigate(gamepad1.dpad_left,gamepad1.dpad_right);
                 robot.tracker.update();
-                String issue = usesPinpoint() ? robot.calibration.fieldProblem() : robot.calibration.followProblem();
+                String issue = usesPinpoint() ? robot.calibration.fieldProblem() : robot.coordinateProblem();
                 String selected = color==0?"yellow":color==1?"red":"blue";
                 diagnostics.capture(null,"INIT",issue!=null?issue:robot.source.healthy()
                         ? usesPinpoint() ? "Ready: "+selected+"; "+goal+" pickup attempts. Press START."
-                                : "Ready: search, then follow "+selected+" ball; stop when lost. Press START."
+                                : "Ready: "+selected+" coordinate search using ESTIMATES. Keep still for INIT; press START."
                         : "Waiting for camera: "+robot.source.getStatus());
                 diagnostics.render(telemetry);
                 emit(diagnostics,false);
@@ -61,7 +64,7 @@ public class HiveAuto extends LinearOpMode {
                 sleep(20);
             }
             if (!isStopRequested()) {
-                String issue = usesPinpoint() ? robot.calibration.fieldProblem() : robot.calibration.followProblem();
+                String issue = usesPinpoint() ? robot.calibration.fieldProblem() : robot.coordinateProblem();
                 robot.tracker.update();
                 if (issue != null || !robot.source.healthy()) {
                     stopReason = "Run blocked: " + (issue != null ? issue : robot.source.getStatus());

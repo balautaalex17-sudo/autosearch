@@ -20,9 +20,10 @@ public final class RobotCalibration {
     // Unknown wheel diameter/motor gearing: never invent a centimetre conversion.
     public double driveCmPerTick = Double.NaN;
 
-    // Additional measurements for Hive Pinpoint Collect only.
-    public double cameraForwardCm = Double.NaN;
-    public double cameraLeftCm = Double.NaN;
+    // Owner-approved estimates for relative coordinate approach. Measure before field collection.
+    public double cameraForwardCm = 0; // ESTIMATE: camera at robot centre.
+    public double cameraLeftCm = 0;
+    public boolean cameraOffsetsEstimated = true;
     public boolean pinpointVerified;
     public double startXIn = Double.NaN, startYIn = Double.NaN, startHeadingDeg = Double.NaN;
     public String beamName = "";
@@ -50,12 +51,20 @@ public final class RobotCalibration {
         if (problem != null) return problem;
         if (geometryEstimated) return "Measure tilt, ball centre and pickup distance before Pinpoint navigation";
         if (!pinpointVerified) return "Verify DECODE Pinpoint offsets, directions and follower tuning";
-        if (!Double.isFinite(cameraForwardCm) || !Double.isFinite(cameraLeftCm)) return "Measure camera offsets";
+        if (cameraOffsetsEstimated || !Double.isFinite(cameraForwardCm) || !Double.isFinite(cameraLeftCm)) return "Measure camera offsets";
         if (!Double.isFinite(startXIn) || !Double.isFinite(startYIn)
                 || startXIn < HiveConfig.FIELD_MIN || startXIn > HiveConfig.FIELD_MAX
                 || startYIn < HiveConfig.FIELD_MIN || startYIn > HiveConfig.FIELD_MAX
                 || !Double.isFinite(startHeadingDeg)) return "Set measured starting field pose";
         return null;
+    }
+
+    /** Relative approach explicitly allows the owner's estimates; live Pinpoint readiness is checked separately. */
+    public String coordinateProblem() {
+        String problem = driveProblem();
+        if (problem != null) return problem;
+        return Double.isFinite(cameraForwardCm) && Double.isFinite(cameraLeftCm)
+                ? null : "RobotCalibration.java: set camera offsets";
     }
 
     public void apply() {

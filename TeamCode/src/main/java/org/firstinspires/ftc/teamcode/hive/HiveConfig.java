@@ -67,14 +67,14 @@ public final class HiveConfig {
 
     /* ---------------- detection gating ---------------- */
 
-    public static double MIN_CONF          = 0.50; // match pipeline 1's 50% confidence threshold; scale 0..1
+    public static double MIN_CONF          = 0.85; // restored detection confidence threshold; scale 0..1
     public static long   MAX_STALENESS_MS  = 200;  // Limelight SDK staleness in ms ("Is The Data Fresh?").
                                                    // Keep ~3-4x the 3A SSD detector's frame cadence (~15-20 FPS),
                                                    // so a real frame is never dropped just before pickup;
                                                    // verify the actual cadence on your bench via staleness telem.
     public static double LOCK_GATE_DEG     = 12.0; // max frame-to-frame angular jump to count as "same ball"
     public static long   LOCK_LOST_MS      = 300;  // drop the lock if it isn't matched for this long
-    public static int    CONFIRM_FRAMES    = 1;    // accept the first valid detection; >1 enables multi-frame confirmation
+    public static int    CONFIRM_FRAMES    = 3;    // reusable default; active coordinate search explicitly requires 1
     public static double CONFIRM_GATE_DEG  = 12.0; // max angular jump between confirming frames, deg
     public static long   CANDIDATE_LOST_HOLD_MS = 500; // stay stopped across brief candidate detection gaps
 
@@ -84,6 +84,15 @@ public final class HiveConfig {
     public static double FOLLOW_FORWARD_POWER = 0.25;
     public static double FOLLOW_TURN_KP       = 0.0015;
     public static double FOLLOW_MAX_TURN      = 0.4;
+
+    // Coordinate search: initial tuning values, not physically validated distances/speeds.
+    public static long COORD_PREDICT_MS = 250;
+    public static long COORD_POSE_MAX_AGE_MS = 100;
+    public static double COORD_PREDICT_TRAVEL_IN = 3.0;
+    public static double COORD_PREDICT_POWER = 0.10;
+    public static double COORD_MATCH_RADIUS_IN = 12.0;
+    public static double COORD_MAX_RANGE_IN = 120.0;
+    public static double COORD_STOP_RANGE_IN = 16.0; // estimated robot-centre standoff; no pickup claim
 
     public static double STOP_DIST          = Double.NaN; // camera->ball floor distance at pickup, in
     public static double AIM_TOL_DEG        = 5.0;  // "aimed enough" to pick up

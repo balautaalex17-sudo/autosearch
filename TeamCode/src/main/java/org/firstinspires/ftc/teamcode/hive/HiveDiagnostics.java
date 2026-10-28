@@ -9,7 +9,7 @@ import java.util.function.LongSupplier;
 
 /** Observes existing decisions. Page changes, warnings and logging never command hardware. */
 public final class HiveDiagnostics {
-    public static final String BUILD_LABEL = "Hive v13 search then chase 2026-10-28";
+    public static final String BUILD_LABEL = "Hive v15 coordinate search 2026-10-28";
     private static final long PAGE_NS = 2_000_000_000L;
     private static final String[] PAGES = {"SUMMARY", "CAMERA", "DRIVE", "HISTORY"};
     private final LimelightDetectionSource source;
@@ -25,6 +25,7 @@ public final class HiveDiagnostics {
     private long pageSince;
     private boolean travelRunning;
     private boolean followVisibleTarget;
+    private boolean coordinateTracking;
     private final Deque<String> history = new ArrayDeque<>();
     private final String[] motorDetails = new String[4];
     private final Integer[] previousTicks = new Integer[4];
@@ -55,6 +56,7 @@ public final class HiveDiagnostics {
 
     public void setGoal(int goal) { this.goal=goal; }
     public void setFollowVisibleTarget(boolean enabled) { followVisibleTarget=enabled; }
+    public void setCoordinateTracking(boolean enabled) { coordinateTracking=enabled; }
 
     public void setTravelScale(double cmPerTick) { travel=new DriveTravel(cmPerTick); }
 
@@ -96,6 +98,7 @@ public final class HiveDiagnostics {
         double forward=controller==null ? 0 : controller.getCommandedForward();
         if (controller!=null) {
             followVisibleTarget=controller.followsVisibleTarget();
+            coordinateTracking=controller.tracksCoordinates();
             phase=controller.getState().name();
             reason=controller.getDecisionReason();
         }
@@ -109,7 +112,9 @@ public final class HiveDiagnostics {
             if (allowed==1) candidate=fmt("cls=%d conf=%.2f tx=%+.1f ty=%+.1f deg",
                     d.classId,d.confidence,d.txDeg,d.tyDeg);
         }
-        current=new Frame(phase, reason, describeTarget(target), camera, loopMs,
+        String targetDescription = coordinateTracking ? controller==null ? "Waiting for coordinate target"
+                : controller.getCoordinateTarget() : describeTarget(target);
+        current=new Frame(phase, reason, targetDescription, camera, loopMs,
                 phase.startsWith("PINPOINT") ? "Planner command; see wheel powers" : fmt("fwd=%+.2f strafe=%+.2f turn=%+.2f", forward,
                     controller==null?0:controller.getCommandedStrafe(), controller==null?0:controller.getCommandedTurn()),
                 tracker.getConfirmStreak(), tracker.getConfirmationFrames(), allowed, low, candidate,
@@ -122,7 +127,9 @@ public final class HiveDiagnostics {
         // Keep the approached ball's colour during intake dwell, even after its lock clears.
         if(tracker.getConfirmClass()!=null) lastCandidateClass=tracker.getConfirmClass();
         if(reason.startsWith("Search:")) { lastTargetClass=null; lastCandidateClass=null; }
-        else if(target!=null && !reason.startsWith("Pickup: wheels")) lastTargetClass=target.classId;
+        else if(coordinateTracking) {
+            if(controller!=null && controller.getCoordinateClass()!=null) lastTargetClass=controller.getCoordinateClass();
+        } else if(target!=null && !reason.startsWith("Pickup: wheels")) lastTargetClass=target.classId;
         action=simpleAction(controller,reason);
         timeline.record(now,action);
     }
@@ -205,14 +212,18 @@ public final class HiveDiagnostics {
         switch(page) {
             case 0:
                 t.addData("Decision"+(stopped?" before cleanup":""), (stopped?current.phase+" | ":"")+current.reason);
-                t.addData(followVisibleTarget?"Target (deg)":"Target (cm / deg)",current.target);
+                t.addData(coordinateTracking?"Estimated target":followVisibleTarget?"Target (deg)":"Target (cm / deg)",current.target);
                 t.addData("Wheel power LF/RF/LB/RB",powers+" | intake="+intakePower);
                 t.addData("Camera"+(stopped?" at stop":""),cameraSummary());
-                if(followVisibleTarget) t.addData("Drive mode","Search, then follow visible ball; stop on loss; intake off");
+                if(coordinateTracking) t.addData("Drive mode","One frame + Pinpoint; bounded prediction; intake off");
+                else if(followVisibleTarget) t.addData("Drive mode","Search, then follow visible ball; stop on loss; intake off");
                 else t.addData("Attempts / sensor / failed",fmt("%d/%d / %d / %d%s",current.attempts,goal,
                         current.confirmed,current.failed,sensor?"":" | NO SENSOR: unverified"));
                 t.addData("Check",hint());
-                if(followVisibleTarget) t.addData("Timing",fmt("loop %.0fms | distance not used",current.loopMs));
+                if(coordinateTracking) t.addData("Timing / geometry",fmt("loop %.0fms | ESTIMATES tilt=%.1fdeg ball=%.2fcm offset=%.1f/%.1fcm stop=%.1fcm",
+                        current.loopMs,HiveConfig.CAM_PITCH_DEG,HiveConfig.BALL_H*2.54,
+                        HiveConfig.CAM_X_OFFSET*2.54,HiveConfig.CAM_Y_OFFSET*2.54,HiveConfig.COORD_STOP_RANGE_IN*2.54));
+                else if(followVisibleTarget) t.addData("Timing",fmt("loop %.0fms | distance not used",current.loopMs));
                 else t.addData("Timing / geometry",fmt("loop %.0fms | %s | H=%.1fcm tilt=%.1fdeg ball=%.2fcm stop=%.2fcm",current.loopMs,
                         estimated?"ESTIMATED range":"measured geometry",HiveConfig.CAM_H*2.54,HiveConfig.CAM_PITCH_DEG,
                         HiveConfig.BALL_H*2.54,HiveConfig.STOP_DIST*2.54));
@@ -268,6 +279,12 @@ public final class HiveDiagnostics {
 
     private String simpleAction(BallChaseController controller,String reason) {
         String ball=ballName(lastTargetClass);
+        if(reason.startsWith("Coordinate:")) {
+            String seen=reason.startsWith("Coordinate: predicted")?" lost briefly, estimate retained":" detected in one frame";
+            return ball+seen+(controller!=null && controller.getCommandedForward()>0?", drive toward estimated position":", turn toward estimated position");
+        }
+        if(reason.startsWith("Hold: coordinate")) return ball+" estimate expired, stop and wait";
+        if(reason.startsWith("Hold: estimated stopping")) return ball+" estimated stopping distance reached, hold";
         if(reason.startsWith("Search:")) return noBallAction("rotate right");
         if(reason.startsWith("Hold: no visible ball")) return noBallAction("stop and wait");
         if(reason.startsWith("Hold: ball lost")) return ball+" lost, stop and wait";
@@ -336,6 +353,8 @@ public final class HiveDiagnostics {
 
     private String hint() {
         if (!current.camera.healthy) return "Camera gate: "+current.camera.status+". See CAMERA page.";
+        if (coordinateTracking) return "Estimated geometry; unverified Pinpoint calibration. Gap limit "
+                +HiveConfig.COORD_PREDICT_MS+"ms / "+HiveConfig.COORD_PREDICT_TRAVEL_IN+"in; stop on odometry fault.";
         if (followVisibleTarget) return "Search for first ball, then follow; stop on loss. No distance-based arrival stop.";
         if (current.rangeWarning) return "Range not falling for 1.5s: check target, tilt, wheel travel. Advisory only.";
         if (current.loopMs>HiveConfig.MAX_STALENESS_MS) return "Slow control loop. Compare camera age and Robot Controller logs.";
