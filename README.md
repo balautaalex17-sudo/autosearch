@@ -1,5 +1,18 @@
 # Hive Ball Search
 
+Autonomous code for our **FIRST Tech Challenge (FTC) robotics team**, written by Alex, team programmer.
+
+The robot turns in place, looks for a ball of the chosen colour (yellow, red or blue) with a neural-network detector running on a Limelight 3A camera, confirms it, then drives to it on its own. Everything runs on the robot during the autonomous period, with no driver input.
+
+- **Vision:** Limelight 3A neural detector (custom 3-class model: yellow, red and blue balls), confidence and freshness checks on every frame.
+- **Localisation:** goBILDA Pinpoint 2-pod odometry. The newest version (branch `alex-main`) projects the detection onto the field floor and drives to that point on odometry alone.
+- **Safety:** time budget, wheel power caps, camera and odometry fault stops, B / STOP abort.
+- **Diagnostics:** Driver Station pages with a per-second timeline of every run, so a field test can be debugged afterwards.
+
+Related: a [physics simulator of the team's robot](https://github.com/balautaalex17-sudo/ftc-robot-simulator) that runs the team's real Java code on the official DECODE field.
+
+---
+
 FTC SDK 12.0 Robot Controller project. **Autonomous -> Hive -> Hive Ball Search**
 is the only enabled TeamCode routine. The old Auto Ball Search implementation,
 Python pipelines, tests and setup guides have been removed. Hive Pinpoint Collect
